@@ -1,6 +1,10 @@
 .env
 *.pem
 *.key
+broker/passwd
+broker/*.runtime.conf
+broker/data/
+broker/*.log
 target/
 __pycache__/
 hasil/

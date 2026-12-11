@@ -1,7 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "muatan_v1.0",
-  "title": "Muatan dasar MQTT v1.0 (medan bersama; medan per topik divalidasi tambahan)",
+  "title": "Skema deklaratif muatan MQTT IoT 5A-5C v1.0",
+  "versi_dikenal": [
+    "1.0"
+  ],
+  "ukuran_maks_byte": 4096,
   "type": "object",
   "required": [
     "schema_version",
@@ -30,7 +34,8 @@
       "minLength": 1
     },
     "ts": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1
     },
     "ts_sync": {
       "type": "boolean"
@@ -40,7 +45,8 @@
       "minimum": 0
     },
     "fw_version": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1
     },
     "mode": {
       "type": "string",
@@ -52,5 +58,184 @@
     "synthetic": {
       "type": "boolean"
     }
+  },
+  "per_topik": {
+    "telemetry/inference": {
+      "required": [
+        "model_id",
+        "tugas",
+        "latensi_inferensi_us"
+      ],
+      "properties": {
+        "model_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tugas": {
+          "type": "string",
+          "enum": [
+            "klasifikasi",
+            "regresi"
+          ]
+        },
+        "latensi_inferensi_us": {
+          "type": "integer"
+        }
+      }
+    },
+    "telemetry/raw": {
+      "required": [
+        "kanal",
+        "nilai_adc",
+        "nilai_satuan"
+      ],
+      "properties": {
+        "kanal": {
+          "type": "array"
+        },
+        "nilai_adc": {
+          "type": "array"
+        },
+        "nilai_satuan": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "telemetry/health": {
+      "required": [
+        "heap_bebas_byte",
+        "rssi_dbm",
+        "reconnect_count",
+        "publish_gagal_count",
+        "reset_reason",
+        "slot_aktif"
+      ],
+      "properties": {
+        "heap_bebas_byte": {
+          "type": "integer"
+        },
+        "rssi_dbm": {
+          "type": "integer"
+        },
+        "reconnect_count": {
+          "type": "integer"
+        },
+        "publish_gagal_count": {
+          "type": "integer"
+        },
+        "reset_reason": {
+          "type": "string"
+        },
+        "slot_aktif": {
+          "type": "string"
+        }
+      }
+    },
+    "event/alarm": {
+      "required": [
+        "jenis",
+        "tingkat",
+        "pesan"
+      ],
+      "properties": {
+        "jenis": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tingkat": {
+          "type": "string",
+          "enum": [
+            "info",
+            "peringatan",
+            "kritis"
+          ]
+        },
+        "pesan": {
+          "type": "string"
+        }
+      }
+    },
+    "state/online": {
+      "required": [
+        "status",
+        "alasan",
+        "slot_aktif"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "online",
+            "offline"
+          ]
+        },
+        "alasan": {
+          "type": "string",
+          "enum": [
+            "boot",
+            "reconnect",
+            "shutdown",
+            "will"
+          ]
+        },
+        "slot_aktif": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ota/status": {
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "IDLE",
+            "OFFERED",
+            "DOWNLOADING",
+            "VERIFYING",
+            "READY_TO_BOOT",
+            "REBOOTING",
+            "SELF_TEST",
+            "CONFIRMED",
+            "FAILED",
+            "ROLLED_BACK"
+          ]
+        }
+      }
+    },
+    "ota/ack": {
+      "required": [
+        "chunk_idx"
+      ],
+      "properties": {
+        "chunk_idx": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "rentang_v8": {
+    "skor_elemen": [
+      0.0,
+      1.0
+    ],
+    "latensi_inferensi_us_min": 0.0,
+    "rssi_dbm": [
+      -120.0,
+      0.0
+    ],
+    "kelembapan_rh": [
+      0.0,
+      100.0
+    ],
+    "suhu_c": [
+      -40.0,
+      125.0
+    ]
   }
 }

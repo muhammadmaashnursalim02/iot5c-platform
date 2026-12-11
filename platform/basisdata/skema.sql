@@ -1,7 +1,14 @@
 -- PostgreSQL. Telemetri terpisah dari kejadian. Unik (device_id,msg_id) di DB.
 CREATE TABLE IF NOT EXISTS perangkat(
- device_id text PRIMARY KEY, tenant text, fw_version text, terakhir_terlihat timestamptz,
- keadaan text CHECK (keadaan IN ('online','offline_pemberitahuan','offline_hilang')) );
+ device_id text PRIMARY KEY,
+ tenant text,
+ fw_version text,
+ slot_aktif text,
+ terakhir_terlihat timestamptz,
+ alasan_state text,
+ state_diperbarui timestamptz NOT NULL DEFAULT now(),
+ keadaan text CHECK (keadaan IN ('online','offline_pemberitahuan','offline_hilang'))
+);
 CREATE TABLE IF NOT EXISTS telemetri(
  id bigserial PRIMARY KEY, device_id text NOT NULL, msg_id text NOT NULL, topik text NOT NULL,
  schema_version text NOT NULL, ts timestamptz, ts_sync boolean NOT NULL, waktu_terima timestamptz NOT NULL DEFAULT now(),
@@ -20,9 +27,11 @@ CREATE TABLE IF NOT EXISTS penghitung(
  device_id text NOT NULL, jam timestamptz NOT NULL, diterima bigint DEFAULT 0, ditolak bigint DEFAULT 0, duplikat bigint DEFAULT 0,
  PRIMARY KEY(device_id,jam) );
 CREATE TABLE IF NOT EXISTS firmware(
- versi text PRIMARY KEY, sha256 text NOT NULL, ukuran bigint NOT NULL, diunggah timestamptz DEFAULT now() );
+ versi text PRIMARY KEY, sha256 text NOT NULL, ukuran bigint NOT NULL, catatan text, diunggah timestamptz DEFAULT now() );
 CREATE TABLE IF NOT EXISTS kampanye_ota(
  id bigserial PRIMARY KEY, versi text REFERENCES firmware(versi), dibuat timestamptz DEFAULT now() );
 CREATE TABLE IF NOT EXISTS ota_perangkat(
- kampanye_id bigint REFERENCES kampanye_ota(id), device_id text, keadaan text NOT NULL, diperbarui timestamptz DEFAULT now(),
+ kampanye_id bigint REFERENCES kampanye_ota(id), device_id text, keadaan text NOT NULL,
+ potongan_diterima integer NOT NULL DEFAULT 0, alasan_gagal text,
+ diperbarui timestamptz DEFAULT now(),
  PRIMARY KEY(kampanye_id,device_id) );
