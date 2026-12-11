@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "muatan_v1.0",
+  "title": "Muatan dasar MQTT v1.0 (medan bersama; medan per topik divalidasi tambahan)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "device_id",
+    "msg_id",
+    "ts",
+    "ts_sync",
+    "uptime_ms",
+    "fw_version",
+    "mode",
+    "synthetic"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "1.0"
+      ]
+    },
+    "device_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "msg_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ts": {
+      "type": "string"
+    },
+    "ts_sync": {
+      "type": "boolean"
+    },
+    "uptime_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "fw_version": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "replay",
+        "live"
+      ]
+    },
+    "synthetic": {
+      "type": "boolean"
+    }
+  }
+}

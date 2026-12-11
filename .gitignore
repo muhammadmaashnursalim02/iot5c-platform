@@ -1,0 +1,10 @@
+.env
+*.pem
+*.key
+target/
+__pycache__/
+hasil/
+dat/
+gbr/
+*.aux
+*.log
