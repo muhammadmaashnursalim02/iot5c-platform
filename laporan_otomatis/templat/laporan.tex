@@ -1,0 +1,151 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[indonesian]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{float}
+
+\IfFileExists{nilai.tex}{\input{nilai}}{\input{nilai_contoh}}
+
+\title{Laporan Teknis Platform IoT Kelas 5C:\\Penerimaan MQTT, Basis Data PostgreSQL, Dasbor, dan OTA}
+\author{Tim Platform IoT Kelas 5C}
+\date{\waktuBangkit}
+
+\begin{document}
+\maketitle
+
+\section*{Metadata Laporan}
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Atribut} & \textbf{Nilai} \\
+\midrule
+Periode data & \periodeAwal{} s.d.\ \periodeAkhir{} \\
+Waktu pembangkitan & \waktuBangkit{} \\
+Versi pembangkit & \texttt{\versiPembangkit{}} \\
+Jumlah perangkat terdaftar & \jumlahPerangkat{} \\
+Baris dipakai (\texttt{synthetic=false}) & \barisDipakai{} \\
+Baris dikecualikan (\texttt{synthetic=true} / luar periode) & \barisDikecualikan{} \\
+SHA-256 \texttt{hasil/stat.json} & \texttt{\small \hashStat{}} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{Pernyataan Integritas}
+Laporan ini dibangkitkan secara otomatis dari basis data \texttt{iot5c} melalui rantai kueri SQL, skrip agregasi, penghitungan statistik (\texttt{hasil/stat.json}), dan grafik \texttt{gnuplot}. Seluruh angka hasil pada dokumen ini disuntikkan melalui berkas \texttt{nilai.tex} tanpa pengetikan manual. Data uji simulasi yang ditandai \texttt{synthetic=true} dipisahkan dari statistik akhir, dan komponen yang belum teruji pada perangkat keras fisik ESP32-S3 maupun uji negatif lanjutan ditandai secara eksplisit sebagai \texttt{BELUM} atau \texttt{[PERLU VERIFIKASI]}.
+
+\tableofcontents
+\newpage
+
+\section{Ringkasan Eksekutif dan Cakupan Verifikasi}
+Platform IoT Kelas 5C telah dibangun dan diverifikasi pada lapisan perangkat lunak menggunakan broker Eclipse Mosquitto (port \texttt{1884}), layanan ingestion Rust, basis data PostgreSQL \texttt{iot5c}, dasbor web Axum (panel D1--D6), serta server OTA berbasis MQTT~\cite{mqtt5spec,mosquittodoc,postgres16}.
+
+Status cakupan saat ini terbagi menjadi dua bagian:
+\begin{itemize}
+  \item \textbf{Terverifikasi pada perangkat lunak}: autentikasi dan ACL per perangkat pada Mosquitto, pelacakan tiga keadaan perangkat (\texttt{online}, \texttt{offline\_pemberitahuan}, \texttt{offline\_hilang}), deduplikasi QoS 1 pada pasangan unik \texttt{(device\_id, msg\_id)}, validasi skema deklaratif \texttt{muatan\_v1.0.json} beserta perekaman \texttt{surat\_mati}, API dasbor D1--D6, serta kampanye OTA MQTT hingga keadaan \texttt{CONFIRMED}.
+  \item \textbf{BELUM / [PERLU VERIFIKASI]}: seluruh pengujian pada perangkat keras fisik ESP32-S3 (pembacaan sensor gas/suhu ADC, inferensi TinyML on-chip, partisi ganda \texttt{ota\_0}/\texttt{ota\_1}, reboot dan rollback perangkat keras, serta pengumpulan data lapangan \texttt{synthetic=false}), uji negatif OTA gagal/mandek, dan uji antarmuka peramban D1--D6 secara visual.
+\end{itemize}
+
+\section{Kesehatan Penerimaan dan Surat Mati}
+Pada periode \periodeAwal{} s.d.\ \periodeAkhir{}, layanan ingestion mencatat \pesanDiterima{} pesan diterima, \pesanDitolak{} pesan ditolak, dan \pesanDuplikat{} pesan duplikat (laju penolakan \lajuPenolakan{}\%). Seluruh pesan yang gagal validasi skema atau melebihi batas ukuran dialihkan ke tabel \texttt{surat\_mati} sebanyak \suratMatiTotal{} baris, dengan alasan terbanyak \texttt{\alasanTerbanyak{}} (\alasanTerbanyakJumlah{} kejadian).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{gambar/penerimaan_per_perangkat.pdf}
+\caption{Jumlah pesan diterima, ditolak, dan duplikat per perangkat. Dibuat dari \texttt{dat/penerimaan\_perangkat.dat} menggunakan \texttt{gnuplot/penerimaan\_per\_perangkat.gp}.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{gambar/alasan_penolakan.pdf}
+\caption{Sebaran alasan penolakan pada tabel \texttt{surat\_mati}. Dibuat dari \texttt{dat/alasan\_penolakan.dat} menggunakan \texttt{gnuplot/alasan\_penolakan.gp}.}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Rincian alasan penolakan pada tabel \texttt{surat\_mati}.}
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Alasan Penolakan} & \textbf{Jumlah} \\
+\midrule
+\input{tabel_alasan}
+\end{tabular}
+\end{table}
+
+\section{Ketersediaan Perangkat}
+Sebanyak \jumlahPerangkat{} perangkat terdaftar pada tabel \texttt{perangkat}: \perangkatOnline{} berstatus \texttt{online}, \perangkatOfflinePemberitahuan{} berstatus \texttt{offline\_pemberitahuan}, dan \perangkatOfflineHilang{} berstatus \texttt{offline\_hilang} melalui mekanisme Last Will and Testament (LWT).
+
+\begin{table}[H]
+\centering
+\caption{Status ketersediaan perangkat terkini pada basis data \texttt{iot5c}.}
+\begin{tabular}{@{}llllr@{}}
+\toprule
+\textbf{ID Perangkat} & \textbf{Keadaan} & \textbf{Firmware} & \textbf{Alasan State} & \textbf{Durasi (dtk)} \\
+\midrule
+\input{tabel_perangkat}
+\end{tabular}
+\end{table}
+
+\section{Sebaran Hasil Inferensi Non-Sintetis}
+Penyaringan ketat \texttt{synthetic=false} menghasilkan \inferensiNonSintetis{} baris \texttt{telemetry/inference} pada periode laporan. Karena perangkat keras fisik ESP32-S3 belum terhubung, sebaran inferensi lapangan penuh berstatus \texttt{BELUM} / \texttt{[PERLU VERIFIKASI]}.
+
+\begin{table}[H]
+\centering
+\caption{Sebaran inferensi non-sintetis (\texttt{synthetic=false}) pada periode laporan.}
+\begin{tabular}{@{}lllr@{}}
+\toprule
+\textbf{ID Perangkat} & \textbf{Firmware} & \textbf{Label} & \textbf{Jumlah} \\
+\midrule
+\input{tabel_inferensi}
+\end{tabular}
+\end{table}
+
+\section{Kelatenan Ujung ke Ujung}
+Pengukuran selisih waktu terima server terhadap penanda waktu pesan (\texttt{waktu\_terima - ts}) pada \latensiSampel{} sampel non-sintetis menghasilkan median \latensiMedian{} ms, persentil ke-95 \latensiPsembilanlima{} ms, dan maksimum \latensiMaksimum{} ms. Karena jam pesan berasal dari klien uji pada host yang sama, pengukuran kelatenan jaringan nyata dengan ESP32-S3 melalui SNTP masih berstatus \texttt{[PERLU VERIFIKASI]}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{gambar/latensi_cdf.pdf}
+\caption{Fungsi distribusi kumulatif (CDF) empiris kelatenan ujung ke ujung (ms) untuk sampel non-sintetis. Dibuat dari \texttt{dat/latensi\_cdf.dat} menggunakan \texttt{gnuplot/latensi\_cdf.gp}.}
+\end{figure}
+
+\section{Kampanye Pembaruan OTA}
+Pada periode ini tercatat \kampanyeOtaTotal{} kampanye OTA dengan \kampanyeOtaSasaran{} sasaran perangkat: \kampanyeOtaBerhasil{} berhasil (\texttt{CONFIRMED}), \kampanyeOtaGagal{} gagal (\texttt{FAILED}), \kampanyeOtaRollback{} rollback (\texttt{ROLLED\_BACK}), dan \kampanyeOtaProses{} masih dalam proses.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{gambar/ota_kampanye.pdf}
+\caption{Perbandingan target potongan dan potongan diterima per kampanye OTA. Dibuat dari \texttt{dat/ota\_kampanye.dat} menggunakan \texttt{gnuplot/ota\_kampanye.gp}.}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Rincian status kampanye OTA per perangkat.}
+\begin{tabular}{@{}rlllrrl@{}}
+\toprule
+\textbf{ID} & \textbf{Versi} & \textbf{Perangkat} & \textbf{Keadaan} & \textbf{Potongan} & \textbf{Durasi (dtk)} & \textbf{Alasan Gagal} \\
+\midrule
+\input{tabel_ota}
+\end{tabular}
+\end{table}
+
+\section{Pembandingan Antarperangkat dan Uji Statistik}
+Status kelayakan uji pembandingan antarperangkat saat ini adalah \texttt{\statusPembandingan{}}. Uji hipotesis non-parametrik (Mann--Whitney U untuk dua perangkat atau Kruskal--Wallis untuk lebih dari dua perangkat pada versi firmware yang sama~\cite{mann1947test}) direncanakan untuk membandingkan distribusi skor/latensi dengan hipotesis nol $H_0$ tidak ada perbedaan sebaran antarperangkat dan $H_1$ terdapat perbedaan sebaran, disertai ukuran efek $r = |Z|/\sqrt{N}$ serta koreksi pembandingan ganda dan pemeriksaan autokorelasi deret waktu sebelum menarik kesimpulan. Seluruh hasil uji statistik antarperangkat berstatus \texttt{[PERLU VERIFIKASI]} hingga sampel non-sintetis dari minimal dua perangkat fisik tersedia.
+
+\section{Keterbatasan dan Daftar Verifikasi Lanjutan}
+\begin{enumerate}
+  \item \textbf{Perangkat keras ESP32-S3 dan sensor fisik}: pembacaan ADC, inferensi TinyML on-chip, sinkronisasi SNTP, dan partisi ganda OTA (\texttt{ota\_0}/\texttt{ota\_1}) berstatus \texttt{BELUM}.
+  \item \textbf{Uji negatif OTA}: simulasi hash tidak cocok, potongan hilang, dan deteksi perangkat \texttt{mandek} ($>60$ detik) berstatus \texttt{[PERLU VERIFIKASI]}.
+  \item \textbf{Uji antarmuka peramban}: verifikasi visual D1--D6 serta ekspor CSV di peramban berstatus \texttt{[PERLU VERIFIKASI]}.
+\end{enumerate}
+
+\bibliographystyle{plain}
+\bibliography{referensi}
+
+\end{document}
