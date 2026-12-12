@@ -222,7 +222,9 @@ async fn perbarui_ota(pool: &sqlx::PgPool, dev: &str, sub: &str, v: &serde_json:
         if let Some(st) = v.get("state").and_then(|x| x.as_str()) {
             let alasan = v.get("alasan").or_else(|| v.get("error")).and_then(|x| x.as_str());
             sqlx::query(
-                "UPDATE ota_perangkat SET keadaan=$1, alasan_gagal=COALESCE($2, alasan_gagal), diperbarui=now() \
+                "UPDATE ota_perangkat SET \
+                 state_diperbarui = CASE WHEN keadaan IS DISTINCT FROM $1 THEN now() ELSE state_diperbarui END, \
+                 keadaan=$1, alasan_gagal=COALESCE($2, alasan_gagal), diperbarui=now() \
                  WHERE device_id=$3 AND kampanye_id=(SELECT max(kampanye_id) FROM ota_perangkat WHERE device_id=$3)",
             )
             .bind(st)

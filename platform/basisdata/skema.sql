@@ -29,9 +29,10 @@ CREATE TABLE IF NOT EXISTS penghitung(
 CREATE TABLE IF NOT EXISTS firmware(
  versi text PRIMARY KEY, sha256 text NOT NULL, ukuran bigint NOT NULL, catatan text, diunggah timestamptz DEFAULT now() );
 CREATE TABLE IF NOT EXISTS kampanye_ota(
- id bigserial PRIMARY KEY, versi text REFERENCES firmware(versi), dibuat timestamptz DEFAULT now() );
+ id bigserial PRIMARY KEY, versi text REFERENCES firmware(versi), ukuran_potongan integer NOT NULL DEFAULT 1024, jumlah_potongan integer NOT NULL DEFAULT 0, dibuat timestamptz DEFAULT now() );
 CREATE TABLE IF NOT EXISTS ota_perangkat(
  kampanye_id bigint REFERENCES kampanye_ota(id), device_id text, keadaan text NOT NULL,
  potongan_diterima integer NOT NULL DEFAULT 0, alasan_gagal text,
+ state_diperbarui timestamptz NOT NULL DEFAULT now(),
  diperbarui timestamptz DEFAULT now(),
  PRIMARY KEY(kampanye_id,device_id) );

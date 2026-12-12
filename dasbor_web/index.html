@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Platform IoT 5C — Dasbor Pemantauan &amp; OTA</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <p class="eyebrow">TEKNOLOGI IoT — KELAS 5C</p>
+        <h1>Platform Cloud</h1>
+        <p class="muted" style="font-size:12px;">PostgreSQL 16 + Mosquitto ACL + Rust</p>
+      </div>
+      <nav class="sidebar-nav" role="tablist" aria-label="Menu Dasbor">
+        <button id="tabMonitor" role="tab" aria-selected="true" aria-controls="panelMonitor">
+          <span class="nav-inner">D1–D3 Armada &amp; Inferensi</span>
+          <span class="nav-code">01</span>
+        </button>
+        <button id="tabKesehatan" role="tab" aria-selected="false" aria-controls="panelKesehatan" tabindex="-1">
+          <span class="nav-inner">D5–D6 Penerimaan &amp; Alarm</span>
+          <span class="nav-code">02</span>
+        </button>
+        <button id="tabOta" role="tab" aria-selected="false" aria-controls="panelOta" tabindex="-1">
+          <span class="nav-inner">D4 Kampanye &amp; Server OTA</span>
+          <span class="nav-code">03</span>
+        </button>
+      </nav>
+      <div style="margin-top:auto; padding-top:16px; border-top:1px solid var(--line); font-size:11px; color:var(--muted);">
+        <div>Catatan Integritas:</div>
+        <div>Angka laporan resmi berasal dari kueri basis data &amp; <code>stat.json</code>, bukan tangkapan dasbor.</div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">PEMANTAUAN OPERASIONAL</p>
+          <h2>Dasbor Platform IoT 5C (D1–D6)</h2>
+        </div>
+        <div class="topbar-actions" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+            <input type="checkbox" id="chkSynthetic" checked>
+            Sertakan data uji (<code>synthetic=true</code>)
+          </label>
+          <span id="statusKoneksi" class="badge-state st-online">Terhubung ke API</span>
+          <span id="waktuServer" class="sys-clock">--:--:--</span>
+          <button type="button" id="btnRefresh" class="ghost-xs">Muat Ulang</button>
+          <button type="button" id="btnTema" class="ghost-xs">Tema</button>
+        </div>
+      </header>
+
+      <main id="main" style="padding:18px;">
+        <!-- KPI Ringkas (D5 & D1) -->
+        <div class="kpi-strip">
+          <div class="kpi-card">
+            <div class="kpi-label">Perangkat Daring (D1)</div>
+            <div class="kpi-val" id="kpiOnline">0 / 0</div>
+            <div class="kpi-sub" id="kpiOfflineDetail">0 pemberitahuan, 0 hilang kontak</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Pesan Diterima (D5)</div>
+            <div class="kpi-val" id="kpiDiterima">0</div>
+            <div class="kpi-sub" id="kpiLajuTerima">Semua perangkat</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Ditolak / Surat Mati (D5)</div>
+            <div class="kpi-val" id="kpiDitolak">0</div>
+            <div class="kpi-sub" id="kpiRasioTolak">0% rasio penolakan</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Duplikat Dibuang (D5)</div>
+            <div class="kpi-val" id="kpiDuplikat">0</div>
+            <div class="kpi-sub">Deduplikasi UNIQUE(device_id, msg_id)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Alarm Tercatat (D6)</div>
+            <div class="kpi-val" id="kpiAlarm">0</div>
+            <div class="kpi-sub" id="kpiMandek">0 OTA mandek</div>
+          </div>
+        </div>
+
+        <!-- TAB 01: D1, D2, D3 -->
+        <section id="panelMonitor" role="tabpanel" aria-labelledby="tabMonitor">
+          <section class="panel" style="margin-bottom:16px;">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">D1 &amp; D2 — STATUS ARMADA &amp; VERSI FIRMWARE</p>
+                <h3>Daftar Perangkat Terdaftar (3 Keadaan Wajib &amp; Firmware dari Telemetri)</h3>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Device ID</th>
+                    <th>Keadaan (D1)</th>
+                    <th>Alasan State</th>
+                    <th>Firmware Telemetri (D2)</th>
+                    <th>Slot Aktif</th>
+                    <th>Terakhir Terlihat</th>
+                    <th>Tenant</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyPerangkat">
+                  <tr><td colspan="7">Memuat data perangkat...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="section-heading" style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+              <div>
+                <p class="eyebrow">D3 — DERET WAKTU INFERENSI</p>
+                <h3>Hasil Inferensi Terakhir per Perangkat</h3>
+              </div>
+              <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <label style="font-size:12px;">Perangkat
+                  <select id="filterDevInf">
+                    <option value="">Semua Perangkat</option>
+                  </select>
+                </label>
+                <label style="font-size:12px;">Rentang Waktu
+                  <select id="filterRentang">
+                    <option value="15m">15 Menit Terakhir</option>
+                    <option value="1h">1 Jam Terakhir</option>
+                    <option value="24h">24 Jam Terakhir</option>
+                    <option value="all" selected>Semua Waktu</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div style="margin:12px 0;">
+              <svg id="svgInferensi" viewBox="0 0 900 220" style="width:100%; height:220px; background:var(--bg); border:1px solid var(--line); border-radius:6px;"></svg>
+              <p class="footnote" id="captionInferensi">Menunggu data inferensi...</p>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Waktu Terima</th>
+                    <th>Device ID</th>
+                    <th>Model</th>
+                    <th>Label</th>
+                    <th>Skor</th>
+                    <th>Latensi (µs)</th>
+                    <th>FW</th>
+                    <th>Mode / Tanda</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyInferensi">
+                  <tr><td colspan="8">Memuat riwayat inferensi...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- TAB 02: D5 & D6 -->
+        <section id="panelKesehatan" role="tabpanel" aria-labelledby="tabKesehatan" hidden>
+          <div class="grid-2col">
+            <section class="panel">
+              <div class="section-heading">
+                <p class="eyebrow">D5 — KESEHATAN PENERIMAAN</p>
+                <h3>Penghitung per Perangkat</h3>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Device ID</th>
+                      <th>Diterima</th>
+                      <th>Ditolak</th>
+                      <th>Duplikat</th>
+                      <th>Pembaruan Terakhir</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyPenghitung">
+                    <tr><td colspan="5">Memuat penghitung...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="section-heading">
+                <p class="eyebrow">D6 — DAFTAR ALARM &amp; KEJADIAN</p>
+                <h3>Alarm Aktif &amp; Riwayat</h3>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Waktu</th>
+                      <th>Device ID</th>
+                      <th>Tingkat</th>
+                      <th>Jenis</th>
+                      <th>Keterangan</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyAlarm">
+                    <tr><td colspan="5">Memuat alarm...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <section class="panel">
+            <div class="section-heading">
+              <p class="eyebrow">D5 — SURAT MATI (DEAD-LETTER QUEUE)</p>
+              <h3>Muatan Ditolak Beserta Alasan &amp; Versi Skema</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Waktu</th>
+                    <th>Topik</th>
+                    <th>Alasan Penolakan</th>
+                    <th>Versi Skema</th>
+                    <th>Cuplikan Muatan</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodySuratMati">
+                  <tr><td colspan="6">Memuat surat mati...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- TAB 03: D4 & SERVER OTA -->
+        <section id="panelOta" role="tabpanel" aria-labelledby="tabOta" hidden>
+          <section class="panel" style="margin-bottom:16px;">
+            <div class="section-heading">
+              <p class="eyebrow">D4 — KEMAJUAN KAMPANYE OTA PER PERANGKAT</p>
+              <h3>Status Keadaan, Potongan Diterima &amp; Deteksi Mandek</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Kampanye</th>
+                    <th>Versi</th>
+                    <th>Device ID</th>
+                    <th>Keadaan OTA</th>
+                    <th>Potongan</th>
+                    <th>Lama di Keadaan</th>
+                    <th>Status Mandek</th>
+                    <th>Alasan Gagal</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyOtaStatus">
+                  <tr><td colspan="8">Belum ada kampanye OTA.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <div class="grid-2col">
+            <section class="panel">
+              <div class="section-heading">
+                <p class="eyebrow">REGISTRI FIRMWARE</p>
+                <h3>Unggah Biner Firmware (.bin)</h3>
+              </div>
+              <form id="formUnggahOta" style="display:flex; flex-direction:column; gap:10px;">
+                <label>Versi Firmware
+                  <input type="text" id="inpOtaVersi" placeholder="1.3.0" required>
+                </label>
+                <label>Catatan Perubahan
+                  <input type="text" id="inpOtaCatatan" placeholder="Perbaikan model &amp; pengawas waktu">
+                </label>
+                <label>Berkas Firmware (.bin)
+                  <input type="file" id="inpOtaFile" accept=".bin" required>
+                </label>
+                <button type="submit" class="primary">Unggah &amp; Hitung SHA-256</button>
+                <p id="msgUnggahOta" class="footnote"></p>
+              </form>
+            </section>
+
+            <section class="panel">
+              <div class="section-heading">
+                <p class="eyebrow">PELUNCURAN KAMPANYE MQTT</p>
+                <h3>Kirim Manifes (<code>ota/offer</code>) &amp; Potongan</h3>
+              </div>
+              <form id="formKampanyeOta" style="display:flex; flex-direction:column; gap:10px;">
+                <label>Pilih Versi dari Registri
+                  <select id="selOtaVersi"></select>
+                </label>
+                <label>Perangkat Sasaran (pisahkan koma)
+                  <input type="text" id="inpOtaDevices" value="g00-b01">
+                </label>
+                <label>Ukuran Potongan (byte)
+                  <input type="number" id="inpOtaChunkSize" value="1024" min="128" max="4096">
+                </label>
+                <button type="submit" class="primary">Luncurkan Kampanye OTA</button>
+                <p id="msgKampanyeOta" class="footnote"></p>
+              </form>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
