@@ -32,19 +32,26 @@ function badgeKeadaan(k) {
 
 function setupTabs() {
   const tabs = [
-    ["tabMonitor", "panelMonitor"],
-    ["tabKesehatan", "panelKesehatan"],
-    ["tabOta", "panelOta"],
+    ["tabMonitor", "panelMonitor", "monitor"],
+    ["tabKesehatan", "panelKesehatan", "kesehatan"],
+    ["tabOta", "panelOta", "ota"],
   ];
-  for (const [tId, pId] of tabs) {
+  function pilih(tId) {
+    for (const [ot, op] of tabs) {
+      const aktif = ot === tId;
+      $(ot).setAttribute("aria-selected", aktif ? "true" : "false");
+      $(op).hidden = !aktif;
+    }
+  }
+  for (const [tId, , slug] of tabs) {
     $(tId).addEventListener("click", () => {
-      for (const [ot, op] of tabs) {
-        const aktif = ot === tId;
-        $(ot).setAttribute("aria-selected", aktif ? "true" : "false");
-        $(op).hidden = !aktif;
-      }
+      pilih(tId);
+      history.replaceState(null, "", `#${slug}`);
     });
   }
+  const param = new URLSearchParams(location.search).get("tab") || location.hash.replace(/^#/, "");
+  const match = tabs.find(([, , slug]) => slug === param);
+  if (match) pilih(match[0]);
 }
 
 function setupTheme() {
@@ -203,9 +210,9 @@ async function muatInferensi() {
 
 function renderSvgInferensi(rows) {
   const svg = $("svgInferensi");
-  const W = 900, H = 220, PAD = 34;
+  const W = 900, H = 220, PAD_L = 48, PAD_R = 24, PAD_T = 34, PAD_B = 28;
   if (!rows.length) {
-    svg.innerHTML = `<text x="450" y="110" text-anchor="middle" fill="#8b949e" font-size="13">Belum ada titik inferensi pada filter terpilih</text>`;
+    svg.innerHTML = `<text x="450" y="110" text-anchor="middle" fill="#a1a1aa" font-size="13">Belum ada titik inferensi pada filter terpilih</text>`;
     return;
   }
   const vals = rows.map((r) => {
@@ -214,27 +221,40 @@ function renderSvgInferensi(rows) {
   });
   const lats = rows.map((r) => Number(r.latensi_inferensi_us || 0));
   const maxLat = Math.max(100, ...lats);
-  const dx = rows.length > 1 ? (W - PAD * 2) / (rows.length - 1) : 0;
+  const dx = rows.length > 1 ? (W - PAD_L - PAD_R) / (rows.length - 1) : 0;
+  const plotH = H - PAD_T - PAD_B;
 
   const ptsSkor = vals.map((v, i) => {
-    const x = PAD + i * dx;
-    const y = H - PAD - Math.min(1, Math.max(0, v)) * (H - PAD * 2);
+    const x = PAD_L + i * dx;
+    const y = H - PAD_B - Math.min(1, Math.max(0, v)) * plotH;
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(" ");
 
   const ptsLat = lats.map((v, i) => {
-    const x = PAD + i * dx;
-    const y = H - PAD - (v / maxLat) * (H - PAD * 2);
+    const x = PAD_L + i * dx;
+    const y = H - PAD_B - (v / maxLat) * plotH;
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(" ");
 
+  const tAwal = fmtWaktu(rows[0].waktu_terima);
+  const tAkhir = fmtWaktu(rows[rows.length - 1].waktu_terima);
+
   svg.innerHTML = `
-    <line x1="${PAD}" y1="${H - PAD}" x2="${W - PAD}" y2="${H - PAD}" stroke="#30363d" />
-    <line x1="${PAD}" y1="${PAD}" x2="${PAD}" y2="${H - PAD}" stroke="#30363d" />
+    <line x1="${PAD_L}" y1="${PAD_T}" x2="${W - PAD_R}" y2="${PAD_T}" stroke="#27272a" stroke-dasharray="2 3" />
+    <line x1="${PAD_L}" y1="${PAD_T + plotH / 2}" x2="${W - PAD_R}" y2="${PAD_T + plotH / 2}" stroke="#27272a" stroke-dasharray="2 3" />
+    <line x1="${PAD_L}" y1="${H - PAD_B}" x2="${W - PAD_R}" y2="${H - PAD_B}" stroke="#3f3f46" />
+    <line x1="${PAD_L}" y1="${PAD_T}" x2="${PAD_L}" y2="${H - PAD_B}" stroke="#3f3f46" />
+    <text x="${PAD_L - 8}" y="${PAD_T + 4}" text-anchor="end" fill="#a1a1aa" font-size="10">1.0</text>
+    <text x="${PAD_L - 8}" y="${PAD_T + plotH / 2 + 4}" text-anchor="end" fill="#a1a1aa" font-size="10">0.5</text>
+    <text x="${PAD_L - 8}" y="${H - PAD_B}" text-anchor="end" fill="#a1a1aa" font-size="10">0.0</text>
+    <text x="${PAD_L}" y="${H - 8}" text-anchor="start" fill="#a1a1aa" font-size="10">${esc(tAwal)}</text>
+    <text x="${W - PAD_R}" y="${H - 8}" text-anchor="end" fill="#a1a1aa" font-size="10">${esc(tAkhir)}</text>
     <polyline fill="none" stroke="#34d399" stroke-width="2" points="${ptsSkor}" />
     <polyline fill="none" stroke="#60a5fa" stroke-width="1.5" stroke-dasharray="4 3" points="${ptsLat}" />
-    <text x="${PAD}" y="20" fill="#34d399" font-size="11">Skor Maks (0..1)</text>
-    <text x="${PAD + 130}" y="20" fill="#60a5fa" font-size="11">Latensi Inferensi (maks ${maxLat} µs)</text>
+    <line x1="${PAD_L}" y1="16" x2="${PAD_L + 22}" y2="16" stroke="#34d399" stroke-width="2.5" />
+    <text x="${PAD_L + 28}" y="20" fill="#34d399" font-size="11">Skor Maks (0..1)</text>
+    <line x1="${PAD_L + 150}" y1="16" x2="${PAD_L + 172}" y2="16" stroke="#60a5fa" stroke-width="2" stroke-dasharray="4 3" />
+    <text x="${PAD_L + 178}" y="20" fill="#60a5fa" font-size="11">Latensi Inferensi (maks ${maxLat} µs)</text>
   `;
 }
 

@@ -116,7 +116,7 @@ def main() -> None:
     ota_proses = sum(
         1
         for r in ota_rows
-        if r[4] in {"OFFERED", "DOWNLOADING", "VERIFYING", "STAGED", "REBOOTING", "SELF_TEST"}
+        if r[4] in {"OFFERED", "DOWNLOADING", "VERIFYING", "READY_TO_BOOT", "REBOOTING", "SELF_TEST"}
     )
     ota_rinci = [
         {

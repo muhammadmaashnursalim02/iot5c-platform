@@ -220,11 +220,24 @@ async fn perbarui_perangkat(
 async fn perbarui_ota(pool: &sqlx::PgPool, dev: &str, sub: &str, v: &serde_json::Value) -> Result<(), sqlx::Error> {
     if sub == "ota/status" {
         if let Some(st) = v.get("state").and_then(|x| x.as_str()) {
-            let alasan = v.get("alasan").or_else(|| v.get("error")).and_then(|x| x.as_str());
+            // Status OTA berasal dari perangkat; batasi ke state kontrak agar payload
+            // arbitrary tidak masuk DB dan status terminal tetap dapat diaudit.
+            const STATES: [&str; 10] = [
+                "IDLE", "OFFERED", "DOWNLOADING", "VERIFYING", "READY_TO_BOOT", "REBOOTING",
+                "SELF_TEST", "CONFIRMED", "FAILED", "ROLLED_BACK",
+            ];
+            if !STATES.contains(&st) {
+                return Ok(());
+            }
+            let alasan = v
+                .get("alasan")
+                .or_else(|| v.get("error"))
+                .or_else(|| v.get("reason"))
+                .and_then(|x| x.as_str());
             sqlx::query(
                 "UPDATE ota_perangkat SET \
                  state_diperbarui = CASE WHEN keadaan IS DISTINCT FROM $1 THEN now() ELSE state_diperbarui END, \
-                 keadaan=$1, alasan_gagal=COALESCE($2, alasan_gagal), diperbarui=now() \
+                 keadaan=$1, alasan_gagal=CASE WHEN $1 IN ('FAILED','ROLLED_BACK') THEN COALESCE($2, alasan_gagal) ELSE alasan_gagal END, diperbarui=now() \
                  WHERE device_id=$3 AND kampanye_id=(SELECT max(kampanye_id) FROM ota_perangkat WHERE device_id=$3)",
             )
             .bind(st)
@@ -235,6 +248,9 @@ async fn perbarui_ota(pool: &sqlx::PgPool, dev: &str, sub: &str, v: &serde_json:
         }
     } else if sub == "ota/ack" {
         if let Some(idx) = v.get("chunk_idx").and_then(|x| x.as_i64()) {
+            if idx < 0 || idx > i32::MAX as i64 - 1 {
+                return Ok(());
+            }
             sqlx::query(
                 "UPDATE ota_perangkat SET potongan_diterima=GREATEST(potongan_diterima, $1), diperbarui=now() \
                  WHERE device_id=$2 AND kampanye_id=(SELECT max(kampanye_id) FROM ota_perangkat WHERE device_id=$2)",

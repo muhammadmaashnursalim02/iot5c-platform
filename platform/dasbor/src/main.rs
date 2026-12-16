@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Query, State},
+    extract::{DefaultBodyLimit, Query, State},
     http::{header, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -115,6 +115,7 @@ async fn run() -> Result<(), String> {
         .route("/api/ota/registri", get(get_ota_registri))
         .route("/api/ota/unggah", post(post_ota_unggah))
         .route("/api/ota/kampanye", post(post_ota_kampanye))
+        .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .fallback_service(ServeDir::new(&web_dir))
         .with_state(state);
 
@@ -247,7 +248,7 @@ async fn get_ringkasan(
                 op.diperbarui,
                 EXTRACT(EPOCH FROM (now() - op.state_diperbarui))::bigint AS lama_keadaan_detik,
                 (
-                    op.keadaan IN ('OFFERED','DOWNLOADING','VERIFYING','STAGED','REBOOTING','SELF_TEST')
+                    op.keadaan IN ('OFFERED','DOWNLOADING','VERIFYING','READY_TO_BOOT','REBOOTING','SELF_TEST')
                     AND EXTRACT(EPOCH FROM (now() - op.diperbarui)) > 60
                 ) AS mandek
             FROM ota_perangkat op
@@ -533,6 +534,8 @@ async fn post_ota_kampanye(
             }
             sleep(Duration::from_millis(jeda_ms)).await;
         }
+        sleep(Duration::from_millis(200)).await;
+        let _ = client.disconnect().await;
     });
 
     Ok(Json(json!({
