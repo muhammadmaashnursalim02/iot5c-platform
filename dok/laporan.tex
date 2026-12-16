@@ -1,0 +1,299 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[indonesian]{babel}
+\usepackage{mathptmx}
+\usepackage[scaled=0.90]{helvet}
+\usepackage{courier}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,graphicx,booktabs,tabularx,longtable}
+\usepackage[table]{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+\setlength{\emergencystretch}{1.5em}
+
+% Angka hasil TIDAK diketik manual; diambil dari nilai.tex hasil rantai laporan otomatis,
+% dengan nilai_contoh.tex sebagai cadangan agar kompilasi di direktori bersih tetap berhasil.
+\IfFileExists{nilai.tex}{%
+  \input{nilai}%
+}{%
+  \IfFileExists{../hasil/perantara/nilai.tex}{%
+    \input{../hasil/perantara/nilai}%
+  }{%
+    \IfFileExists{nilai_contoh.tex}{%
+      \input{nilai_contoh}%
+    }{%
+      \input{../laporan_otomatis/templat/nilai_contoh}%
+    }%
+  }%
+}
+
+\newcommand{\gambarHasil}[2]{%
+  \IfFileExists{gbr/#1}{%
+    \includegraphics[width=#2]{gbr/#1}%
+  }{%
+    \IfFileExists{../hasil/gbr/#1}{%
+      \includegraphics[width=#2]{../hasil/gbr/#1}%
+    }{%
+      \fbox{\parbox{0.78\textwidth}{\centering Berkas grafik \nolinkurl{#1} belum tersedia. Jalankan \nolinkurl{laporan_otomatis/jalankan.sh} terlebih dahulu.}}%
+    }%
+  }%
+}
+
+\title{Laporan Penugasan Teknologi IoT:\\Platform Penerimaan MQTT, Basis Data PostgreSQL, Dasbor, Server OTA, dan Rantai Laporan Otomatis}
+\author{Kelas 5C -- Kelompok [ISI NOMOR KELOMPOK]\\
+\small Anggota: [ISI NAMA ANGGOTA 1 (NIM)], [ISI NAMA ANGGOTA 2 (NIM)],\\
+\small [ISI NAMA ANGGOTA 3 (NIM)]}
+\date{16 Desember 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+\section{Ringkasan}
+Dokumen ini melaporkan perancangan, implementasi, pengujian perangkat lunak, serta batas cakupan platform IoT Kelas~5C yang bertanggung jawab atas broker MQTT, layanan penerimaan (\emph{ingestion}), skema basis data PostgreSQL, antarmuka dasbor web, peladen pembaruan OTA (\emph{Over-The-Air}), dan rantai pembangkitan laporan PDF otomatis. Seluruh angka kinerja pada dokumen ini disuntikkan secara otomatis melalui berkas \nolinkurl{hasil/perantara/nilai.tex} tanpa pengetikan angka hasil langsung ke dalam templat \LaTeX{}.
+
+Secara garis besar, status penyelesaian saat ini terbagi atas dua lapisan:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Selesai dan terverifikasi pada lapisan perangkat lunak:} broker Eclipse Mosquitto dengan autentikasi dan daftar kendali akses (ACL) per perangkat \cite{mqtt5spec,mosquittodoc}; layanan \emph{ingestion} berbasis Rust beserta validasi skema deklaratif JSON Schema (\texttt{V1}--\texttt{V8}) \cite{jsonschema2020}; pencatatan riwayat status perangkat tiga keadaan (\texttt{online}, \nolinkurl{offline_pemberitahuan}, \nolinkurl{offline_hilang}) dan penegakan keunikan (\nolinkurl{device_id}, \nolinkurl{msg_id}) pada PostgreSQL~16 \cite{postgres16}; dasbor web Axum panel \texttt{D1}--\texttt{D6}; peladen OTA MQTT berformat Lampiran~B lengkap dengan jalur sukses \texttt{CONFIRMED} maupun uji negatif \nolinkurl{ROLLED_BACK}; serta rantai laporan otomatis (\nolinkurl{laporan_otomatis/jalankan.sh}) yang teruji anti-injeksi (\texttt{T-SEC-01}, \texttt{T-SEC-02}), bebas kredensial (\texttt{T-SEC-04}), dan deterministik (\texttt{T-REP-02}).
+  \item \textbf{BELUM / [PERLU VERIFIKASI]:} integrasi fisik pada papan mikrokontroler ESP32-S3 nyata (pembacaan ADC sensor gas/suhu, inferensi TinyML \emph{on-chip}, sinkronisasi SNTP nyata, penulisan partisi ganda \nolinkurl{ota_0}/\nolinkurl{ota_1}, \emph{reboot}, dan \emph{rollback} perangkat keras) \cite{espidf_ota}; pengumpulan sampel non-sintetis berkelanjutan dari minimal dua papan fisik berfirmware identik untuk uji hipotesis antarperangkat (\texttt{T-STA-03}); serta enam sesi pengujian integrasi lintas kelas \texttt{I1}--\texttt{I6} bersama pasangan Kelas~5A.
+\end{itemize}
+
+\section{Arsitektur Platform, Skema Basis Data, dan Kontrak}
+Platform Kelas~5C terdiri atas empat komponen utama yang berjalan pada jaringan lokal (\texttt{127.0.0.1} pada fase uji perangkat lunak):
+
+\subsection{Kontrak MQTT dan OTA Lintas Kelas}
+Kontrak komunikasi dibakukan dalam dua berkas di direktori \nolinkurl{kontrak/}:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \nolinkurl{kontrak/kontrak_mqtt_v1.0.md}: merujuk Lampiran~A dengan pola topik lima segmen \nolinkurl{iot5/{tenant}/{device_id}/{kategori}/{subtopik}}, sembilan subtopik resmi beserta QoS dan status \emph{retained}-nya, sembilan medan wajib bersama, aturan validasi \texttt{V1}--\texttt{V8} (\nolinkurl{ukuran_maks_byte} = \texttt{4096}), serta pengelompokan nilai \nolinkurl{di_luar_rentang} (\texttt{V8}). Status saat ini masih berupa draf implementasi 5C menunggu pembekuan bersama pasangan Kelas~5A (\texttt{\{tenant\}} pada uji lokal memakai \texttt{uji}).
+  \item \nolinkurl{kontrak/kontrak_ota_v1.0.md}: merujuk Lampiran~B berisi struktur manifes \nolinkurl{ota/offer}, potongan \nolinkurl{ota/chunk} tersandi Base64 ber-checksum SHA-256 dengan penulisan idempoten berbasis offset (\texttt{seq} $\times$ \nolinkurl{chunk_size_byte}), sepuluh nilai \texttt{state} (\texttt{IDLE}, \texttt{OFFERED}, \texttt{DOWNLOADING}, \texttt{VERIFYING}, \nolinkurl{READY_TO_BOOT}, \texttt{REBOOTING}, \nolinkurl{SELF_TEST}, \texttt{CONFIRMED}, \texttt{FAILED}, \nolinkurl{ROLLED_BACK}), dua belas kode \texttt{alasan} beserta \texttt{null}, tiga syarat uji mandiri pasca-\emph{boot} (\nolinkurl{SELF_TEST}), dan tata letak partisi A/B \cite{espidf_ota}.
+\end{enumerate}
+
+\subsection{Keamanan Broker dan Validasi Deklaratif}
+Broker Eclipse Mosquitto dikonfigurasi melalui \nolinkurl{broker/mosquitto.conf} dan skrip \nolinkurl{broker/siapkan_broker.sh} dengan \nolinkurl{allow_anonymous} \texttt{false}, berkas sandi ter-hash (\nolinkurl{broker/passwd}, diabaikan \nolinkurl{.gitignore}), serta \nolinkurl{broker/acl.conf}. Sesuai prinsip akses minimum, perangkat (\texttt{\%u = \{device\_id\}}) hanya memiliki izin \texttt{read} atas topik \nolinkurl{ota/offer} dan \nolinkurl{ota/chunk} serta \texttt{write} terbatas pada ruang namanya sendiri; hanya akun layanan \texttt{platform5c} yang memiliki hak \texttt{write} ke \nolinkurl{ota/offer} dan \nolinkurl{ota/chunk}.
+
+Validasi di layanan \texttt{ingestion} (\nolinkurl{platform/ingestion/src/valid.rs}) membaca berkas skema deklaratif \nolinkurl{platform/skema/muatan_v1.0.json} pada saat \emph{startup} (bukan pemeriksaan \emph{hard-coded} semata). Seluruh muatan yang melanggar \texttt{V1}--\texttt{V6} diteruskan secara aman ke tabel \nolinkurl{surat_mati} beserta muatan biner mentah (\texttt{bytea}), alasan penolakan, topik asal, versi skema, dan waktu terima, sementara pelanggaran batas kewajaran numerik \texttt{V8} disimpan di \texttt{telemetri} dengan penanda \nolinkurl{di_luar_rentang} = \texttt{true}.
+
+\subsection{Skema PostgreSQL, Deduplikasi DB, dan Pembenaran Indeks}
+Skema basis data didefinisikan di \nolinkurl{platform/basisdata/skema.sql} dan diperbarui secara inkremental oleh tiga skrip migrasi pada direktori \nolinkurl{platform/basisdata/migrasi/} (\nolinkurl{002_state_ota.sql}, \nolinkurl{003_ota_durasi.sql}, dan \nolinkurl{004_kontrak_ota_dan_riwayat.sql}). Tabel inti mencakup \texttt{perangkat}, \nolinkurl{riwayat_state_perangkat}, \texttt{telemetri}, \texttt{kejadian}, \nolinkurl{surat_mati}, \texttt{penghitung}, \texttt{firmware}, \nolinkurl{kampanye_ota}, \nolinkurl{ota_perangkat}, \nolinkurl{ota_potongan_ack}, dan \nolinkurl{riwayat_ota_status} \cite{postgres16}.
+
+Batasan keunikan \texttt{UNIQUE}(\nolinkurl{device_id}, \nolinkurl{msg_id}) ditegakkan langsung pada DDL untuk tabel \texttt{telemetri} dan \texttt{kejadian}, bersamaan dengan \texttt{PRIMARY} \texttt{KEY}(\nolinkurl{device_id}, \texttt{jam}) pada \texttt{penghitung} dan \texttt{PRIMARY} \texttt{KEY}(\nolinkurl{kampanye_id}, \nolinkurl{device_id}, \texttt{seq}) pada \nolinkurl{ota_potongan_ack}. Dengan demikian, pesan duplikat akibat pengiriman ulang QoS~1 (\texttt{V7}) ditolak atomik oleh mesin basis data (\texttt{ON CONFLICT DO NOTHING}) dan menambah kolom \nolinkurl{penghitung.duplikat} tanpa menduplikasi baris data maupun menaikkan penghitung penolakan.
+
+Lima indeks sekunder dibuat dan dibenarkan berdasar pola kueri aktual pada dasbor dan laporan otomatis:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \nolinkurl{ix_tel_dev_waktu} pada tabel \texttt{telemetri} (\nolinkurl{device_id}, \nolinkurl{waktu_terima}): mempercepat penyaringan jendela waktu laporan (\nolinkurl{agregasi.sql}), penarikan deret waktu inferensi per perangkat pada panel dasbor \texttt{D3}, dan pemeriksaan kelatenan.
+  \item \nolinkurl{ix_riwayat_state_dev_waktu} pada tabel \nolinkurl{riwayat_state_perangkat} (\nolinkurl{device_id}, \nolinkurl{waktu}): mempercepat rekonstruksi interval waktu daring/luring deterministik terhadap batas awal dan akhir periode laporan.
+  \item \nolinkurl{ix_kejadian_dev_waktu} pada tabel \texttt{kejadian} (\nolinkurl{device_id}, \nolinkurl{waktu_terima}): mempercepat pemindaian alarm aktif serta riwayat kejadian pada panel dasbor \texttt{D6}.
+  \item \nolinkurl{ix_surat_mati_waktu} pada tabel \nolinkurl{surat_mati} (\nolinkurl{waktu_terima}): mempercepat rekap penolakan harian/mingguan dan pengelompokan alasan pada panel \texttt{D5} serta rekap surat mati laporan otomatis.
+  \item \nolinkurl{ix_riwayat_ota_kamp_dev_waktu} pada tabel \nolinkurl{riwayat_ota_status} (\nolinkurl{kampanye_id}, \nolinkurl{device_id}, \nolinkurl{waktu}): mempercepat rekonstruksi linimasa keadaan OTA (\nolinkurl{ota_timeline.dat}) dan penghitungan durasi rata-rata tiap keadaan transisi.
+\end{enumerate}
+
+\section{Metode Implementasi dan Rantai Otomatisasi}
+Layanan platform dibagi menjadi dua biner Rust asinkron di ruang kerja \nolinkurl{platform/Cargo.toml} (\texttt{tokio}, \texttt{rumqttc}, \texttt{sqlx}, \texttt{axum}, \nolinkurl{serde_json}, \texttt{sha2}, \texttt{regex}), ditambah rantai pembangkit laporan berbasis SQL, Python, \texttt{gnuplot}, dan \LaTeX{}.
+
+\subsection{Pelacakan Tiga Keadaan, Dasbor D1--D6, dan Server OTA}
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Tiga keadaan perangkat:} \texttt{ingestion} menangani topik \emph{retained} \nolinkurl{state/online} untuk \texttt{online} (\texttt{boot}/\texttt{reconnect}), \nolinkurl{offline_pemberitahuan} (\texttt{shutdown}), serta pesan wasiat (\texttt{will}) dan tugas pengawas periodik setiap 5~detik (\nolinkurl{BATAS_HILANG_DETIK} = 90~detik) untuk menandai perangkat yang putus mendadak sebagai \nolinkurl{offline_hilang}.
+  \item \textbf{Dasbor Web Axum (\nolinkurl{platform/dasbor} dan \nolinkurl{dasbor_web/}):} menyediakan enam kelompok fungsional: \texttt{D1} daftar perangkat dan tiga keadaan, \texttt{D2} versi firmware aktual dari telemetri/\emph{state} (bukan dari tabel unggahan biner), \texttt{D3} deret waktu inferensi dengan filter \nolinkurl{include_synthetic}, \texttt{D4} kemajuan potongan OTA per perangkat beserta deteksi perangkat mandek, \texttt{D5} kesehatan penerimaan/surat mati, dan \texttt{D6} alarm aktif beserta pembersihan pesan.
+  \item \textbf{Server OTA MQTT:} endpoint \nolinkurl{/api/ota/unggah} dan \nolinkurl{/api/ota/kampanye} menerima unggahan \texttt{.bin}, menghitung SHA-256 biner, membangkitkan \nolinkurl{campaign_id}, menerbitkan \nolinkurl{ota/offer} serta \nolinkurl{ota/chunk} secara asinkron dengan jeda terkendali, dan mengekspor riwayat kampanye (baik \texttt{CONFIRMED}, \texttt{FAILED}, maupun \nolinkurl{ROLLED_BACK}) ke \nolinkurl{hasil/registri_firmware.csv}.
+\end{itemize}
+
+\subsection{Rantai Laporan Otomatis dan Uji Hipotesis}
+Skrip \nolinkurl{laporan_otomatis/jalankan.sh} (\texttt{<awal> <akhir>}) menjalankan lima tahap secara berurutan dengan parameter tanggal periode sebagai argumen perintah: (1) eksekusi kueri berjendela waktu via \nolinkurl{tools/agregasi.py} (\texttt{synthetic=false} dan \nolinkurl{di_luar_rentang=false}) menghasilkan berkas \texttt{.dat} dan \nolinkurl{hasil/penghitung_penerimaan.csv}; (2) penghitungan statistik via \nolinkurl{tools/statistik.py} menghasilkan \nolinkurl{hasil/stat.json} deterministik; (3) perenderan 8~grafik \texttt{gnuplot} ke \nolinkurl{hasil/gbr/*.pdf}; (4) pembangkitan makro \LaTeX{} aman-karakter melalui \nolinkurl{tools/bangkit_nilai.py} ke \nolinkurl{hasil/perantara/nilai.tex} dan \nolinkurl{tabel_*.tex}; serta (5) kompilasi \texttt{pdflatex} (\nolinkurl{-no-shell-escape}), \texttt{bibtex}, dan \texttt{pdflatex} 2~kali pada direktori kerja terisolasi berbatas waktu.
+
+Untuk pembandingan antarperangkat pada versi firmware yang identik (\texttt{Tabel 12.1} Kelompok~6), modul \nolinkurl{statistik.py} menerapkan uji non-parametrik Mann--Whitney~$U$ \cite{mann1947test} (2~perangkat) atau Kruskal--Wallis~$H$ \cite{kruskal1952use} ($>2$~perangkat) atas sebaran \nolinkurl{latensi_inferensi_us}, disertai pemeriksaan autokorelasi lag-1 ($|r_1| > 0,3$ dicatat sebagai pelanggaran asumsi kemandirian), ukuran efek, selang kepercayaan bootstrap 95\% (\emph{seed} deterministik \texttt{42}), serta koreksi Bonferroni atas jumlah pembandingan.
+
+\subsection{Daftar Versi Alat dan Pustaka}
+Seluruh versi perangkat lunak berikut diverifikasi langsung pada lingkungan uji saat dokumen ini disusun (Tabel~\ref{tab:versi_alat}).
+
+\begin{table}[H]
+\centering
+\caption{Daftar versi alat, kompiler, basis data, broker, dan pustaka yang digunakan.}
+\label{tab:versi_alat}
+\begin{tabularx}{\textwidth}{@{}p{4.6cm}X@{}}
+\toprule
+\textbf{Komponen} & \textbf{Versi / Keterangan Terukur} \\
+\midrule
+Python & Python 3.14.7 \\
+Pustaka Python & \texttt{scipy} 1.18.1, \texttt{numpy} 2.5.3, \nolinkurl{paho-mqtt} 2.2.0 \\
+Rust \& Cargo & \texttt{rustc} 1.99.1 (\texttt{58cf8f9c3} 2026-10-13), \texttt{cargo} 1.99.1 \\
+Crate Rust (\texttt{ingestion}) & \texttt{tokio} 1, \texttt{rumqttc} 0.24, \texttt{sqlx} 0.8, \nolinkurl{serde_json} 1, \texttt{chrono} 0.4, \texttt{dotenvy} 0.15, \texttt{regex} 1 \\
+Crate Rust (\texttt{dasbor}) & \texttt{axum} 0.8, \nolinkurl{tower-http} 0.6, \texttt{tokio} 1, \texttt{sqlx} 0.8, \texttt{serde} 1, \nolinkurl{serde_json} 1, \texttt{chrono} 0.4, \texttt{dotenvy} 0.15, \texttt{rumqttc} 0.24, \texttt{sha2} 0.10, \texttt{hex} 0.4, \texttt{base64} 0.22 \\
+Basis Data & PostgreSQL 16.16 (basis data \texttt{iot5c}) \\
+Broker MQTT & Eclipse Mosquitto 2.1.4 (port lokal 1884) \\
+Grafik & \texttt{gnuplot} 6.0 patchlevel 4 \\
+Distribusi \TeX{} & MiKTeX 25.12 (MiKTeX-pdfTeX 4.23, MiKTeX-BibTeX 4.2) \\
+ESP-IDF (papan fisik) & Belum terpasang / belum digunakan (papan fisik ESP32-S3 belum tersedia) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Hasil Evaluasi Platform}
+Pada periode acuan uji \periodeAwal{} s.d.\ \periodeAkhir{} (dibangkitkan pada \waktuBangkit{} dengan jumlah perangkat terdaftar \jumlahPerangkat{}, baris telemetri non-sintetis dipakai \barisDipakai{}, baris dikecualikan \barisDikecualikan{}, dan hash \nolinkurl{hasil/stat.json}: \texttt{\small \hashStatTampil}), keenam kelompok metrik pada \texttt{Tabel 12.1} terisi secara otomatis dari basis data melalui \nolinkurl{hasil/perantara/nilai.tex}:
+
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Kesehatan penerimaan dan surat mati (\nolinkurl{hasil/penghitung_penerimaan.csv}, \nolinkurl{hasil/surat_mati_contoh.csv}):} tercatat \pesanDiterima{} pesan diterima, \pesanDitolak{} pesan ditolak, dan \pesanDuplikat{} pesan duplikat (laju penolakan \lajuPenolakan{}\%). Seluruh pesan gagal validasi tercatat di \nolinkurl{surat_mati} (\suratMatiTotal{} baris kumulatif periode, alasan terbanyak \texttt{\alasanTerbanyak{}} sebanyak \alasanTerbanyakJumlah{} kejadian).
+  \item \textbf{Ketersediaan perangkat (\nolinkurl{hasil/dat/ketersediaan_ringkas.dat}):} \perangkatOnline{} perangkat berstatus \texttt{online}, \perangkatOfflinePemberitahuan{} \nolinkurl{offline_pemberitahuan}, dan \perangkatOfflineHilang{} \nolinkurl{offline_hilang} (LWT). Proporsi waktu daring dan episode luring dihitung deterministik dari \nolinkurl{riwayat_state_perangkat}.
+  \item \textbf{Sebaran inferensi non-sintetis (\nolinkurl{hasil/dat/inferensi_label.dat}):} terdapat \inferensiNonSintetis{} baris topik \nolinkurl{telemetry/inference} non-sintetis yang lolos saringan, dengan ringkasan lima angka regresi: \regresiRingkas{}. Karena berasal dari simulator uji perangkat lunak tanpa sensor gas fisik, cakupan inferensi lapangan berstatus BELUM / [PERLU VERIFIKASI].
+  \item \textbf{Kelatenan ujung ke ujung (\nolinkurl{hasil/dat/latensi_cdf.dat}):} atas \latensiSampel{} sampel dengan \nolinkurl{ts_sync=true} diperoleh median \latensiMedian{}~ms, persentil ke-95 \latensiPsembilanlima{}~ms, dan maksimum \latensiMaksimum{}~ms. Karena pengirim uji berjalan pada host yang sama dengan broker, kelatenan jaringan Wi-Fi dan sinkronisasi SNTP nyata pada ESP32-S3 masih berstatus [PERLU VERIFIKASI].
+  \item \textbf{Kampanye pembaruan OTA} (sumber: \nolinkurl{hasil/dat/ota_kampanye.dat} dan \nolinkurl{hasil/dat/ota_timeline.dat}): tercatat \kampanyeOtaTotal{} kampanye (\kampanyeOtaSasaran{} sasaran): \kampanyeOtaBerhasil{} \texttt{CONFIRMED}, \kampanyeOtaGagal{} \texttt{FAILED}, \kampanyeOtaRollback{} \nolinkurl{ROLLED_BACK}, dan \kampanyeOtaProses{} masih dalam proses; ringkasan transisi: \otaDurasiRingkas{}.
+  \item \textbf{Pembandingan antarperangkat (\nolinkurl{hasil/stat.json}):} berstatus \textbf{\statusPembandingan{}} (jumlah pembandingan \jumlahPembandingan{}, batas $\alpha$ Bonferroni \alphaTerkoreksi{}) karena data non-sintetis dengan jumlah sampel $\ge 3$ per perangkat baru tersedia dari satu identitas perangkat simulasi, belum minimal dua papan berfirmware sama.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\gambarHasil{penerimaan_per_perangkat.pdf}{0.76\textwidth}
+\caption[Kesehatan penerimaan pesan per perangkat]{Jumlah pesan diterima, ditolak, dan duplikat per perangkat. Sumber data: \nolinkurl{hasil/dat/penerimaan_perangkat.dat}; skrip gnuplot: \nolinkurl{laporan_otomatis/gnuplot/penerimaan_per_perangkat.gp}.}
+\label{fig:terima_perangkat}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\gambarHasil{alasan_penolakan.pdf}{0.76\textwidth}
+\caption[Sebaran alasan penolakan surat mati]{Sebaran alasan penolakan pesan MQTT pada tabel \nolinkurl{surat_mati}. Sumber data: \nolinkurl{hasil/dat/alasan_penolakan.dat}; skrip gnuplot: \nolinkurl{laporan_otomatis/gnuplot/alasan_penolakan.gp}.}
+\label{fig:alasan_tolak}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\gambarHasil{ketersediaan_perangkat.pdf}{0.76\textwidth}
+\caption[Proporsi waktu daring per perangkat]{Proporsi waktu daring (\%) per perangkat pada periode laporan. Sumber data: \nolinkurl{hasil/dat/ketersediaan_ringkas.dat}; skrip gnuplot: \nolinkurl{laporan_otomatis/gnuplot/ketersediaan_perangkat.gp}.}
+\label{fig:daring_perangkat}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\gambarHasil{latensi_cdf.pdf}{0.76\textwidth}
+\caption[CDF empiris kelatenan ujung ke ujung]{Fungsi distribusi kumulatif empiris selisih \nolinkurl{waktu_terima} $-$ \texttt{ts} (sampel uji lokal non-sintetis dengan \nolinkurl{ts_sync=true}) beserta garis persentil ke-95. Sumber data: \nolinkurl{hasil/dat/latensi_cdf.dat} dan \nolinkurl{hasil/dat/latensi_p95.dat}; skrip gnuplot: \nolinkurl{laporan_otomatis/gnuplot/latensi_cdf.gp}.}
+\label{fig:latensi_cdf}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\gambarHasil{ota_kampanye.pdf}{0.76\textwidth}
+\caption[Potongan target vs diterima per kampanye OTA]{Perbandingan jumlah potongan target dan potongan diterima per kampanye OTA. Sumber data: \nolinkurl{hasil/dat/ota_kampanye.dat}; skrip gnuplot: \nolinkurl{laporan_otomatis/gnuplot/ota_kampanye.gp}.}
+\label{fig:ota_kampanye}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\gambarHasil{ota_timeline.pdf}{0.78\textwidth}
+\caption[Linimasa transisi keadaan OTA]{Diagram waktu transisi keadaan OTA per kampanye dan perangkat dari \nolinkurl{riwayat_ota_status}. Sumber data: \nolinkurl{hasil/dat/ota_timeline.dat}; skrip gnuplot: \nolinkurl{laporan_otomatis/gnuplot/ota_timeline.gp}.}
+\label{fig:ota_timeline}
+\end{figure}
+
+\section{Pengujian dan Bukti (Matriks Lampiran C)}
+Tabel~\ref{tab:matriks_5c} merangkum seluruh 25 butir verifikasi Kelas~5C (Lampiran~C \texttt{Tabel C.2}), sedangkan Tabel~\ref{tab:matriks_integrasi} mencatat status 6 sesi integrasi lintas kelas (\texttt{Tabel C.3}) beserta berkas bukti atau status jujurnya.
+
+\begin{longtable}{@{}p{1.95cm}p{5.1cm}p{4.9cm}p{2.75cm}@{}}
+\caption{Matriks pengujian Kelas 5C (sesuai Lampiran C Tabel C.2).}\label{tab:matriks_5c}\\
+\toprule
+\textbf{Kode} & \textbf{Yang Diuji} & \textbf{Berkas Bukti} & \textbf{Status} \\
+\midrule
+\endfirsthead
+\multicolumn{4}{c}{\tablename\ \thetable\ -- lanjutan dari halaman sebelumnya}\\
+\toprule
+\textbf{Kode} & \textbf{Yang Diuji} & \textbf{Berkas Bukti} & \textbf{Status} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{Bersambung ke halaman berikutnya...}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\texttt{T-ING-01} & Muatan bukan JSON ditolak (\nolinkurl{json_tidak_sah}) & \nolinkurl{hasil/surat_mati_contoh.csv} & \textbf{LULUS} \\
+\texttt{T-ING-02} & Versi skema tak dikenal ditolak (\nolinkurl{versi_tidak_dikenal}) & \nolinkurl{hasil/surat_mati_contoh.csv} & \textbf{LULUS} \\
+\texttt{T-ING-03} & Medan wajib hilang ditolak beserta nama medannya & \nolinkurl{hasil/surat_mati_contoh.csv} & \textbf{LULUS} \\
+\texttt{T-ING-04} & \nolinkurl{device_id} muatan berbeda dari topik ditolak & \nolinkurl{hasil/surat_mati_contoh.csv} & \textbf{LULUS} \\
+\texttt{T-ING-05} & Muatan melampaui batas ukuran ditolak utuh & \nolinkurl{hasil/surat_mati_contoh.csv} & \textbf{LULUS} \\
+\texttt{T-MQTT-04} & Deduplikasi QoS~1 pada sesi yang diputus paksa & \nolinkurl{hasil/bukti_dedup.log} & \textbf{LULUS} \\
+\texttt{T-DB-01} & Batasan keunikan (\nolinkurl{device_id}, \nolinkurl{msg_id}) di DDL basis data & \nolinkurl{platform/basisdata/skema.sql} & \textbf{LULUS} \\
+\texttt{T-DB-02} & Medan \nolinkurl{schema_version}, \texttt{mode}, \texttt{synthetic} tersimpan dan menyaring kueri & \nolinkurl{laporan_otomatis/query/agregasi.sql}; \nolinkurl{hasil/stat.json} & \textbf{LULUS} \\
+\texttt{T-DB-03} & Kueri agregasi berjendela waktu atas data uji & \nolinkurl{laporan_otomatis/query/agregasi.sql}; \nolinkurl{hasil/stat.json} & \textbf{LULUS} \\
+\texttt{T-DSH-01} & Tiga keadaan perangkat terbedakan (\texttt{online}, \nolinkurl{offline_pemberitahuan}, \nolinkurl{offline_hilang}) & \nolinkurl{hasil/bukti_dasbor_ota.log}; \nolinkurl{hasil/bukti_dedup.log} & \textbf{LULUS} \\
+\texttt{T-DSH-02} & Versi firmware dasbor berasal dari telemetri, bukan unggahan & \nolinkurl{platform/dasbor/src/main.rs}; \nolinkurl{hasil/bukti_dasbor_ota.log} & \textbf{LULUS} \\
+\texttt{T-DSH-03} & Kemajuan kampanye OTA tampil, perangkat mandek terdeteksi & \nolinkurl{hasil/bukti_dasbor_ota.log}; \nolinkurl{hasil/registri_firmware.csv} & \textbf{LULUS} \\
+\texttt{T-OTS-01} & Manifes \nolinkurl{ota/offer} lolos pemeriksaan perangkat & \nolinkurl{hasil/bukti_dasbor_ota.log}; \nolinkurl{hasil/registri_firmware.csv} & \textbf{BELUM} (simulasi MQTT lulus; ESP32 fisik [PERLU VERIFIKASI]) \\
+\texttt{T-OTS-02} & Pemotongan biner: jumlah potongan dan hash total konsisten & \nolinkurl{platform/dasbor/src/main.rs}; \nolinkurl{hasil/bukti_dasbor_ota.log} & \textbf{LULUS} \\
+\texttt{T-OTS-03} & Riwayat kampanye gagal (\texttt{FAILED}/\nolinkurl{ROLLED_BACK}) tetap tercatat & \nolinkurl{hasil/registri_firmware.csv}; \nolinkurl{hasil/bukti_ota_negatif.log} & \textbf{LULUS} \\
+\texttt{T-STA-01} & Keenam kelompok statistik terisi dari basis data & \nolinkurl{hasil/stat.json}; \nolinkurl{hasil/laporan_20261217.pdf} & \textbf{LULUS} (data uji lokal; sensor fisik [PERLU VERIFIKASI]) \\
+\texttt{T-STA-02} & Angka pada PDF berasal dari \texttt{.dat} / \nolinkurl{stat.json} lewat \nolinkurl{nilai.tex} & \nolinkurl{hasil/perantara/nilai.tex}; \nolinkurl{hasil/stat.json} & \textbf{LULUS} \\
+\texttt{T-STA-03} & Uji hipotesis antarperangkat melaporkan asumsi, ukuran efek, selang, Bonferroni & \nolinkurl{laporan_otomatis/tools/statistik.py}; \nolinkurl{hasil/laporan_20261217.pdf} & \textbf{BELUM} (skrip siap; syarat $\ge 2$ perangkat belum terpenuhi) \\
+\texttt{T-REP-01} & Rantai laporan berjalan dengan satu perintah & \nolinkurl{laporan_otomatis/jalankan.sh} & \textbf{LULUS} \\
+\texttt{T-REP-02} & Dua kali run periode sama menghasilkan hash \nolinkurl{stat.json} identik & \nolinkurl{hasil/bukti_reproduktibilitas.log} & \textbf{LULUS} \\
+\texttt{T-REP-03} & Halaman metadata memuat periode, waktu, versi, jumlah baris, hash \nolinkurl{stat.json} & \nolinkurl{hasil/laporan_20261217.pdf} & \textbf{LULUS} \\
+\texttt{T-SEC-01} & Muatan berisi karakter khusus \LaTeX{} tidak merusak PDF & \nolinkurl{hasil/bukti_keamanan_laporan.log}; \nolinkurl{hasil/laporan_20261217.log} & \textbf{LULUS} \\
+\texttt{T-SEC-02} & Muatan pola perintah shell tidak dieksekusi & \nolinkurl{hasil/bukti_keamanan_laporan.log} & \textbf{LULUS} \\
+\texttt{T-SEC-03} & \texttt{pdflatex} berjalan tanpa \nolinkurl{-shell-escape} & \nolinkurl{laporan_otomatis/jalankan.sh}; \nolinkurl{dok/kompilasi.sh} & \textbf{LULUS} \\
+\texttt{T-SEC-04} & Arsip dan riwayat commit Git bebas kredensial/kunci privat & \nolinkurl{hasil/bukti_keamanan_laporan.log} & \textbf{LULUS} \\
+\end{longtable}
+
+\begin{longtable}{@{}p{1.2cm}p{6.6cm}p{4.9cm}p{2.0cm}@{}}
+\caption{Matriks pengujian integrasi lintas kelas 5A--5C (Lampiran C Tabel C.3).}\label{tab:matriks_integrasi}\\
+\toprule
+\textbf{Kode} & \textbf{Yang Diuji} & \textbf{Berkas Bukti Target} & \textbf{Status} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Kode} & \textbf{Yang Diuji} & \textbf{Berkas Bukti Target} & \textbf{Status} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+\texttt{I1} & Pemeriksaan silang kontrak MQTT/OTA \& uji muatan perdana 5A--5C & \nolinkurl{kontrak/berita_acara_integrasi_I1.md} & \textbf{BELUM} \\
+\texttt{I2} & Sesi telemetri kontinu $\ge 30$ menit \& audit selisih jumlah pesan & \nolinkurl{kontrak/berita_acara_integrasi_I2.md} & \textbf{BELUM} \\
+\texttt{I3} & Kampanye OTA sukses pada papan fisik hingga \texttt{CONFIRMED} & \nolinkurl{kontrak/berita_acara_integrasi_I3.md} & \textbf{BELUM} \\
+\texttt{I4} & Kampanye OTA gagal di papan fisik (\nolinkurl{ROLLED_BACK}) \& rekap dasbor & \nolinkurl{kontrak/berita_acara_integrasi_I4.md} & \textbf{BELUM} \\
+\texttt{I5} & Pembangkitan laporan PDF atas data sesi I2--I4 (penyaringan \texttt{synthetic}) & \nolinkurl{kontrak/berita_acara_integrasi_I5.md} & \textbf{BELUM} \\
+\texttt{I6} & Uji ketahanan (putus jaringan, matikan broker, cabut daya papan) & \nolinkurl{kontrak/berita_acara_integrasi_I6.md} & \textbf{BELUM} \\
+\end{longtable}
+
+\section[Keterbatasan, Butir Belum Selesai, dan Verifikasi]{Keterbatasan, Butir Belum Selesai, dan Daftar [PERLU VERIFIKASI]}
+Seluruh keterbatasan berikut dicatat secara terbuka agar hasil pengujian perangkat lunak tidak diklaim melampaui batas bukti aktual:
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Papan fisik ESP32-S3 ([PERLU VERIFIKASI]):} pengujian OTA nyata (\texttt{T-OTS-01}), pembuktian transisi \texttt{REBOOTING}/\nolinkurl{SELF_TEST}/\texttt{CONFIRMED}/\nolinkurl{ROLLED_BACK} di flash nyata (\nolinkurl{ota_0}/\nolinkurl{ota_1}), pembacaan sensor gas/suhu ADC, serta sinkronisasi SNTP belum dapat dijalankan karena perangkat keras ESP32-S3 belum tersedia saat penulisan laporan ini.
+  \item \textbf{Kelatenan jaringan nyata ([PERLU VERIFIKASI]):} angka median \latensiMedian{}~ms dan p95 \latensiPsembilanlima{}~ms berasal dari klien penguji lokal pada host yang sama (\texttt{127.0.0.1}), sehingga belum mencerminkan latensi jaringan Wi-Fi dan jam SNTP ESP32-S3 yang sebenarnya.
+  \item \textbf{Uji hipotesis antarperangkat (\texttt{T-STA-03}, status BELUM):} logika statistik (\emph{Mann--Whitney U}, \emph{Kruskal--Wallis}, autokorelasi lag-1, bootstrap 95\%, dan koreksi Bonferroni) telah terimplementasi di \nolinkurl{laporan_otomatis/tools/statistik.py}, namun belum dapat menyimpulkan perbandingan karena sampel non-sintetis dari minimal dua papan fisik berfirmware identik belum tersedia.
+  \item \textbf{Integrasi lintas kelas dan pembekuan kontrak (\texttt{I1}--\texttt{I6}, status BELUM):} \nolinkurl{kontrak/kontrak_mqtt_v1.0.md} dan \nolinkurl{kontrak/kontrak_ota_v1.0.md} berstatus draf implementasi Kelas~5C dan memerlukan kesepakatan resmi nilai \texttt{[ISI]} (mis.\ \texttt{\{tenant\}}, laju terbit maksimum per topik) bersama pasangan Kelas~5A serta penandatanganan berita acara integrasi.
+  \item \textbf{Data identitas kelompok ([ISI]):} nomor kelompok, nama/NIM anggota, pembagian kerja sebenarnya, dan tanda tangan pada halaman Pernyataan Integritas disediakan sebagai penanda \texttt{[ISI]} untuk dilengkapi sebelum arsip akhir diserahkan.
+\end{enumerate}
+
+\clearpage
+\section{Pernyataan Integritas}
+Sesuai Bagian~17.5 Panduan Penugasan, kami selaku penyusun menyatakan dengan jujur kelima butir berikut:
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Pembagian kerja yang sebenarnya:}
+  \begin{itemize}[leftmargin=1.3em]
+    \item Anggota~1 ([ISI NAMA / NIM]): [ISI kontribusi aktual: mis.\ broker Mosquitto \& ACL, skema PostgreSQL \& migrasi, atau integrasi].
+    \item Anggota~2 ([ISI NAMA / NIM]): [ISI kontribusi aktual: mis.\ layanan ingestion Rust, validasi deklaratif, \& pengujian E2E].
+    \item Anggota~3 ([ISI NAMA / NIM]): [ISI kontribusi aktual: mis.\ dasbor Axum D1--D6, server OTA MQTT, \& rantai laporan otomatis].
+  \end{itemize}
+  \item \textbf{Asal seluruh angka kinerja:} seluruh angka evaluasi dan statistik pada laporan ini maupun \nolinkurl{hasil/laporan_20261217.pdf} dibangkitkan secara otomatis dari pengujian yang tercatat (\nolinkurl{hasil/stat.json}, \nolinkurl{hasil/perantara/nilai.tex}, \nolinkurl{hasil/penghitung_penerimaan.csv}, \nolinkurl{hasil/registri_firmware.csv}, \nolinkurl{hasil/surat_mati_contoh.csv}, dan berkas bukti \nolinkurl{hasil/bukti_*.log}), tanpa pengetikan angka hasil secara manual.
+  \item \textbf{Daftar pekerjaan yang belum selesai:} pengujian fisik bersama papan ESP32-S3, pembekuan kontrak M2 bersama Kelas~5A, keenam sesi integrasi \texttt{I1}--\texttt{I6} beserta berita acaranya, serta pengumpulan sampel dua papan fisik untuk uji hipotesis \texttt{T-STA-03}.
+  \item \textbf{Daftar pernyataan bertanda [PERLU VERIFIKASI] dan alasannya:} verifikasi manifes dan partisi nyata pada perangkat keras ESP32-S3 (\texttt{T-OTS-01}), sebaran inferensi lapangan nyata (\texttt{live} atau \texttt{replay} pada papan), dan kelatenan SNTP antarhost (Bagian~4), karena pada saat penyusunan perangkat keras ESP32-S3 dan mitra pengujian Kelas~5A belum terhubung secara langsung.
+  \item \textbf{Kebersihan kredensial dan kunci privat:} arsip ini tidak memuat kredensial produksi, kata sandi \nolinkurl{.env}, \nolinkurl{broker/passwd}, token, maupun berkas kunci privat/sertifikat klien (\texttt{.pem}/\texttt{.key}), sebagaimana telah dipindai otomatis oleh \nolinkurl{alat/uji_keamanan_laporan.py} (\texttt{T-SEC-04}) baik pada berkas kerja maupun seluruh riwayat commit Git tanpa pernah terjadi kebocoran rahasia yang ter-commit.
+\end{enumerate}
+
+\vspace{1.2cm}
+\noindent\textbf{Tanda Tangan Seluruh Anggota Kelompok:}
+\vspace{0.5cm}
+
+\noindent
+\begin{tabularx}{\textwidth}{@{}XXX@{}}
+\textbf{Anggota 1} & \textbf{Anggota 2} & \textbf{Anggota 3} \\[1.8cm]
+\rule{4.2cm}{0.4pt} & \rule{4.2cm}{0.4pt} & \rule{4.2cm}{0.4pt} \\
+Nama: [ISI NAMA] & Nama: [ISI NAMA] & Nama: [ISI NAMA] \\
+NIM: [ISI NIM] & NIM: [ISI NIM] & NIM: [ISI NIM] \\
+\end{tabularx}
+
+\clearpage
+\bibliographystyle{IEEEtran}
+\bibliography{referensi}
+\end{document}

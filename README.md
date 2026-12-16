@@ -1,0 +1,146 @@
+# Platform IoT Kolaboratif — Kelas 5C (`iot5c-platform`)
+
+Repositori implementasi **Kelas 5C** untuk tugas kolaboratif mata kuliah Teknologi IoT: broker MQTT Mosquitto ber-ACL, layanan *ingestion* & validasi deklaratif Rust, basis data PostgreSQL 16, dasbor web Axum (`D1`–`D6`), peladen pembaruan OTA MQTT, dan rantai pembangkit laporan PDF otomatis.
+
+---
+
+## 1. Identitas Kelompok & Pembagian Kerja Sebenarnya
+
+- **Kelas:** 5C
+- **Nomor Kelompok:** `[ISI NOMOR KELOMPOK]`
+- **Daftar Anggota & Kontribusi Aktual (Bagian 15.2 butir 1):**
+  - `[ISI NAMA ANGGOTA 1]` (`[ISI NIM]`) — `[ISI pembagian kerja aktual, mis. Broker Mosquitto, ACL, Skema & Migrasi PostgreSQL]`
+  - `[ISI NAMA ANGGOTA 2]` (`[ISI NIM]`) — `[ISI pembagian kerja aktual, mis. Layanan Ingestion Rust, Validasi Skema V1-V8, & Uji E2E]`
+  - `[ISI NAMA ANGGOTA 3]` (`[ISI NIM]`) — `[ISI pembagian kerja aktual, mis. Dasbor Axum D1-D6, Server OTA MQTT, & Rantai Laporan Otomatis]`
+
+---
+
+## 2. Perintah Tunggal Kompilasi, Rantai Laporan, & Pengoperasian Platform
+
+> **Catatan Windows:** Pastikan PostgreSQL (`iot5c`) dan layanan terkait telah aktif, serta `.env` sudah dibuat dari [`.env.contoh`](.env.contoh) sebelum menjalankan layanan/pengujian basis data.
+
+### a. Perintah Tunggal Kompilasi Laporan Penugasan (`dok/laporan.pdf`)
+- **Windows (PowerShell):**
+  ```powershell
+  & 'C:\Program Files\Git\bin\bash.exe' dok/kompilasi.sh
+  ```
+- **Git Bash / Linux / macOS:**
+  ```bash
+  ./dok/kompilasi.sh
+  ```
+  Menjalankan `pdflatex -no-shell-escape`, `bibtex`, dan `pdflatex` 2x di direktori kerja terisolasi dengan cadangan `nilai_contoh.tex` bila `hasil/` belum dibangkitkan.
+
+### b. Perintah Tunggal Rantai Laporan Otomatis (`hasil/laporan_YYYYMMDD.pdf`)
+- **Windows (PowerShell):**
+  ```powershell
+  & 'C:\Program Files\Git\bin\bash.exe' laporan_otomatis/jalankan.sh 2026-12-11 2026-12-17
+  ```
+- **Git Bash / Linux / macOS:**
+  ```bash
+  ./laporan_otomatis/jalankan.sh 2026-12-11 2026-12-17
+  ```
+  Periode tanggal (`<YYYY-MM-DD_awal> <YYYY-MM-DD_akhir>`) adalah parameter perintah, menghasilkan `hasil/dat/*.dat`, `hasil/stat.json` (+ `.sha256`), `hasil/penghitung_penerimaan.csv`, `hasil/gbr/*.pdf`, `hasil/perantara/nilai.tex`, `hasil/perantara/tabel_*.tex`, serta `hasil/laporan_<akhir>.pdf` (+ `.sha256`).
+
+### c. Pembangunan & Menjalankan Layanan Platform + Pengujian E2E
+```powershell
+# 1. Siapkan .env lalu inisialisasi & migrasi PostgreSQL iot5c
+psql -U postgres -d iot5c -f platform/basisdata/skema.sql
+Get-ChildItem platform\basisdata\migrasi\*.sql | Sort-Object Name | ForEach-Object { psql -U postgres -d iot5c -f $_.FullName }
+
+# 2. Siapkan konfigurasi runtime & passwd Mosquitto dari .env, lalu jalankan broker
+& 'C:\Program Files\Git\bin\bash.exe' broker/siapkan_broker.sh
+& 'C:\Program Files\mosquitto\mosquitto.exe' -c broker/mosquitto.runtime.conf
+
+# 3. Build dan jalankan layanan Rust (ingestion + dasbor di http://127.0.0.1:3000)
+cargo build --manifest-path platform/Cargo.toml
+.\platform\target\debug\ingestion.exe
+.\platform\target\debug\dasbor.exe
+
+# 4. Rangkaian uji otomatis perangkat lunak (alat/)
+C:\Python314\python.exe alat\uji_acl_state_dedup.py
+C:\Python314\python.exe alat\uji_validasi_skema.py
+C:\Python314\python.exe alat\uji_dasbor_ota.py
+C:\Python314\python.exe alat\uji_ota_negatif.py
+C:\Python314\python.exe alat\uji_keamanan_laporan.py
+```
+
+---
+
+## 3. Daftar Versi Alat & Pustaka
+
+Seluruh versi berikut tercatat langsung pada lingkungan pengembangan:
+
+| Komponen | Versi Terpasang |
+|---|---|
+| Python | `Python 3.14.7` |
+| Pustaka Python | `scipy 1.18.1`, `numpy 2.5.3`, `paho-mqtt 2.2.0` |
+| Rust & Cargo | `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, `cargo 1.99.1 (5f94df478 2026-08-27)` |
+| Crate `platform/ingestion` | `tokio 1`, `rumqttc 0.24`, `sqlx 0.8`, `serde_json 1`, `chrono 0.4`, `dotenvy 0.15`, `regex 1` (pinning lengkap di `platform/Cargo.lock`) |
+| Crate `platform/dasbor` | `axum 0.8`, `tokio 1`, `tower-http 0.6`, `sqlx 0.8`, `serde 1`, `serde_json 1`, `chrono 0.4`, `dotenvy 0.15`, `rumqttc 0.24`, `sha2 0.10`, `hex 0.4`, `base64 0.22` |
+| Basis Data | `PostgreSQL 16.16` |
+| Broker MQTT | `Eclipse Mosquitto 2.1.4` |
+| Grafik | `gnuplot 6.0 patchlevel 4` |
+| Distribusi TeX | `MiKTeX 25.12` (`MiKTeX-pdfTeX 4.23`, `MiKTeX-BibTeX 4.2`) |
+| ESP-IDF (perangkat keras) | Belum terpasang / belum digunakan (papan fisik ESP32-S3 belum tersedia) |
+
+---
+
+## 4. Peta Berkas Keluaran ke Angka, Tabel, dan Gambar Laporan
+
+Seluruh angka pada [`hasil/laporan_20261217.pdf`](hasil/laporan_20261217.pdf) dan [`dok/laporan.pdf`](dok/laporan.pdf) disuntikkan via [`hasil/perantara/nilai.tex`](hasil/perantara/nilai.tex) dan `hasil/perantara/tabel_*.tex` (berasal dari [`hasil/stat.json`](hasil/stat.json)):
+
+| Elemen di Laporan | Berkas Data / Sumber | Skrip / Kueri Penghasil |
+|---|---|---|
+| Halaman Metadata (`periode`, `waktu`, `baris`, `SHA-256`) | `hasil/dat/metadata_cakupan.dat`, `hasil/stat.json` | `laporan_otomatis/query/agregasi.sql`, `tools/statistik.py`, `tools/bangkit_nilai.py` |
+| Gambar 1 (`penerimaan_per_perangkat.pdf`) & ringkasan penerimaan | `hasil/dat/penerimaan_perangkat.dat`, `hasil/penghitung_penerimaan.csv` | `tools/agregasi.py`, `gnuplot/penerimaan_per_perangkat.gp` |
+| Gambar 2 (`penerimaan_per_jam.pdf`) | `hasil/dat/penerimaan_per_jam.dat` | `tools/agregasi.py`, `gnuplot/penerimaan_per_jam.gp` |
+| Gambar 3 (`alasan_penolakan.pdf`) & Tabel 1 (`tabel_alasan.tex`) | `hasil/dat/alasan_penolakan.dat`, `hasil/surat_mati_contoh.csv` | `tools/agregasi.py`, `gnuplot/alasan_penolakan.gp`, `tools/bangkit_nilai.py` |
+| Gambar 4 (`ketersediaan_perangkat.pdf`) & Tabel 2 (`tabel_perangkat.tex`) | `hasil/dat/ketersediaan_perangkat.dat`, `hasil/dat/riwayat_state.dat`, `hasil/dat/ketersediaan_ringkas.dat` | `tools/statistik.py`, `gnuplot/ketersediaan_perangkat.gp`, `tools/bangkit_nilai.py` |
+| Gambar 5 (`inferensi_sebaran.pdf`) & Tabel 3 (`tabel_inferensi.tex`) + 5-angka regresi | `hasil/dat/inferensi_sebaran.dat`, `hasil/dat/inferensi_sampel.dat`, `hasil/dat/inferensi_label.dat` | `tools/agregasi.py`, `tools/statistik.py`, `gnuplot/inferensi_sebaran.gp` |
+| Gambar 6 (`latensi_cdf.pdf`) & persentil latensi | `hasil/dat/latensi.dat`, `hasil/dat/latensi_cdf.dat`, `hasil/dat/latensi_p95.dat` | `tools/agregasi.py`, `tools/statistik.py`, `gnuplot/latensi_cdf.gp` |
+| Gambar 7 (`ota_kampanye.pdf`) & Tabel 4 (`tabel_ota.tex`) | `hasil/dat/ota_kampanye.dat`, `hasil/registri_firmware.csv` | `tools/agregasi.py`, `gnuplot/ota_kampanye.gp`, `platform/dasbor/src/main.rs` |
+| Gambar 8 (`ota_timeline.pdf`) & Tabel 5 (`tabel_ota_durasi.tex`) | `hasil/dat/ota_riwayat.dat`, `hasil/dat/ota_timeline.dat` | `tools/agregasi.py`, `tools/statistik.py`, `gnuplot/ota_timeline.gp` |
+| Tabel 6 (`tabel_pembandingan.tex`) & Bagian 7 Uji Hipotesis | `hasil/dat/inferensi_sampel.dat`, `hasil/stat.json` | `tools/statistik.py`, `tools/bangkit_nilai.py` |
+| Tabel C.2 & C.3 (`dok/laporan.pdf`) | `hasil/surat_mati_contoh.csv`, `hasil/bukti_dedup.log`, `hasil/bukti_dasbor_ota.log`, `hasil/bukti_ota_negatif.log`, `hasil/bukti_reproduktibilitas.log`, `hasil/bukti_keamanan_laporan.log` | `alat/uji_*.py` |
+
+---
+
+## 5. Daftar Butir yang Belum Selesai (Status Terbuka)
+
+1. **Pengujian pada perangkat keras fisik ESP32-S3:** firmware sensor/TinyML, penulisan partisi ganda `ota_0`/`ota_1`, reboot nyata, dan rollback fisik (`T-OTA-01..07`) belum dapat diuji karena papan ESP32-S3 belum tersedia.
+2. **Uji hipotesis antarperangkat fisik (`T-STA-03`):** skrip `laporan_otomatis/tools/statistik.py` (Mann–Whitney U, Kruskal–Wallis, lag-1 autocorrelation, bootstrap CI 95%, Bonferroni) sudah siap, namun syarat minimal dua perangkat dengan masing-masing >=3 sampel non-sintetis pada firmware identik belum terpenuhi.
+3. **Pembekuan kontrak M2 dan 6 sesi integrasi lintas kelas (`I1`–`I6`):** nilai `[ISI]` pada [`kontrak/kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) dan [`kontrak/kontrak_ota_v1.0.md`](kontrak/kontrak_ota_v1.0.md) menunggu koordinasi dengan pasangan Kelas 5A beserta penandatanganan `kontrak/berita_acara_integrasi_*.md`.
+4. **Identitas anggota & tanda tangan:** placeholder `[ISI ...]` pada README ini dan halaman Pernyataan Integritas [`dok/laporan.tex`](dok/laporan.tex) wajib dilengkapi anggota kelompok sebelum penyerahan arsip akhir.
+
+---
+
+## 6. Daftar Pernyataan `[PERLU VERIFIKASI]` dan Alasannya
+
+| Topik di Laporan | Alasan Verifikasi Belum Dapat Dilakukan |
+|---|---|
+| `T-OTS-01` & perilaku OTA nyata (`ota_0`/`ota_1`, reboot, self-test fisik) | Server OTA sudah diverifikasi end-to-end dengan simulator MQTT (`alat/uji_dasbor_ota.py` & `alat/uji_ota_negatif.py`), tetapi verifikasi terhadap bootloader dan partisi flash ESP32-S3 asli menunggu papan fisik. |
+| Sebaran inferensi lapangan non-sintetis (`Section 4`) | Sampel non-sintetis saat ini berasal dari klien uji perangkat lunak tanpa pembacaan ADC sensor gas nyata maupun model TinyML terpasang di papan. |
+| Kelatenan ujung ke ujung nyata & sinkronisasi SNTP (`Section 5`) | Klien uji berjalan pada host lokal (`127.0.0.1`) bersama broker Mosquitto, sehingga belum mengukur keterlambatan Wi-Fi dan jam SNTP ESP32-S3 nyata. |
+| Pembandingan antarperangkat fisik (`T-STA-03`) | Baru tersedia satu perangkat uji simulasi sehingga uji perbandingan dua perangkat fisik berfirmware identik belum bisa menarik simpulan. |
+
+---
+
+## 7. Pernyataan Kebersihan Kredensial & Kunci Privat
+
+Arsip repositori ini **tidak memuat kredensial, kata sandi, token, maupun kunci privat/sertifikat klien (`.pem`, `.key`)**:
+- Templat konfigurasi disediakan tanpa nilai rahasia di [`.env.contoh`](.env.contoh), sementara berkas sensitif (`.env`, `broker/passwd`, `broker/*.runtime.conf`, `*.pem`, `*.key`, `hasil/`, `ota_bin/`) dikecualikan melalui [`.gitignore`](.gitignore).
+- Pemindaian otomatis oleh [`alat/uji_keamanan_laporan.py`](alat/uji_keamanan_laporan.py) (`T-SEC-04`) terhadap seluruh berkas terlacak Git maupun seluruh riwayat commit (`git log -p --all`) menghasilkan **0 temuan** dan belum pernah ada rahasia yang ter-commit.
+
+---
+
+## Struktur Direktori Utama (Bagian 15 Listing 15.2)
+
+- `README.md` — dokumentasi utama (tujuh butir wajib Bagian 15.2)
+- `platform/` — layanan Rust (`ingestion/`, `dasbor/`), skema validasi JSON (`skema/muatan_v1.0.json`), DDL & migrasi (`basisdata/`)
+- `broker/` — templat konfigurasi & ACL Mosquitto serta skrip pembentuk sandi lokal (`siapkan_broker.sh`)
+- `dasbor_web/` — aset antarmuka web panel `D1`–`D6`
+- `alat/` — simulator dan skrip pengujian otomatis E2E (`uji_*.py`)
+- `laporan_otomatis/` — kueri SQL, skrip agregasi/statistik/nilai, templat `.gp` & `.tex`, dan pembangkit satu perintah `jalankan.sh`
+- `hasil/` — keluaran lokal ter-gitignore (`stat.json`, `.dat`, `.pdf`, `.csv`, `bukti_*.log`)
+- `dok/` — sumber laporan penugasan [`laporan.tex`](dok/laporan.tex), [`referensi.bib`](dok/referensi.bib), skrip [`kompilasi.sh`](dok/kompilasi.sh), dan hasil [`laporan.pdf`](dok/laporan.pdf)
+- `kontrak/` — [`kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) & [`kontrak_ota_v1.0.md`](kontrak/kontrak_ota_v1.0.md)
