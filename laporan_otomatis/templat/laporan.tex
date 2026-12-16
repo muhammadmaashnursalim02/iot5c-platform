@@ -6,9 +6,9 @@
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{graphicx}
-\usepackage{hyperref}
 \usepackage{xcolor}
 \usepackage{float}
+\usepackage[hidelinks]{hyperref}
 
 \IfFileExists{nilai.tex}{\input{nilai}}{\input{nilai_contoh}}
 
@@ -22,7 +22,7 @@
 \section*{Metadata Laporan}
 \begin{table}[H]
 \centering
-\begin{tabularx}{\textwidth}{@{}lX@{}}
+\begin{tabularx}{\textwidth}{@{}p{5.8cm}X@{}}
 \toprule
 \textbf{Atribut} & \textbf{Nilai} \\
 \midrule
@@ -31,14 +31,14 @@ Waktu pembangkitan & \waktuBangkit{} \\
 Versi pembangkit & \texttt{\versiPembangkit{}} \\
 Jumlah perangkat terdaftar & \jumlahPerangkat{} \\
 Baris dipakai (\texttt{synthetic=false}) & \barisDipakai{} \\
-Baris dikecualikan (\texttt{synthetic=true} / luar periode) & \barisDikecualikan{} \\
-SHA-256 \texttt{hasil/stat.json} & \texttt{\small \hashStat{}} \\
+Baris dikecualikan (\texttt{synthetic=true} / luar rentang / periode) & \barisDikecualikan{} \\
+SHA-256 \texttt{hasil/stat.json} & \texttt{\small \hashStatTampil{}} \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \section*{Pernyataan Integritas}
-Laporan ini dibangkitkan secara otomatis dari basis data \texttt{iot5c} melalui rantai kueri SQL, skrip agregasi, penghitungan statistik (\texttt{hasil/stat.json}), dan grafik \texttt{gnuplot}. Seluruh angka hasil pada dokumen ini disuntikkan melalui berkas \texttt{nilai.tex} tanpa pengetikan manual. Data uji simulasi yang ditandai \texttt{synthetic=true} dipisahkan dari statistik akhir, dan komponen yang belum teruji pada perangkat keras fisik ESP32-S3 maupun uji negatif lanjutan ditandai secara eksplisit sebagai \texttt{BELUM} atau \texttt{[PERLU VERIFIKASI]}.
+Laporan ini dibangkitkan secara otomatis dari basis data \texttt{iot5c} melalui rantai kueri SQL, skrip agregasi, penghitungan statistik (\texttt{hasil/stat.json}), dan grafik \texttt{gnuplot}. Seluruh angka hasil pada dokumen ini disuntikkan melalui berkas \texttt{nilai.tex} tanpa pengetikan manual. Data uji simulasi bertanda \texttt{synthetic=true} serta data di luar rentang (\texttt{di\_\allowbreak luar\_\allowbreak rentang=true}) disaring keluar dari statistik inferensi dan kelatenan laporan. Komponen yang belum teruji pada perangkat keras fisik ESP32-S3 serta uji integrasi lintas kelas dinyatakan jujur sebagai \texttt{BELUM} atau \texttt{[PERLU VERIFIKASI]}.
 
 \tableofcontents
 \newpage
@@ -48,8 +48,8 @@ Platform IoT Kelas 5C telah dibangun dan diverifikasi pada lapisan perangkat lun
 
 Status cakupan saat ini terbagi menjadi dua bagian:
 \begin{itemize}
-  \item \textbf{Terverifikasi pada perangkat lunak}: autentikasi dan ACL per perangkat pada Mosquitto, pelacakan tiga keadaan perangkat (\texttt{online}, \texttt{offline\_pemberitahuan}, \texttt{offline\_hilang}), deduplikasi QoS 1 pada pasangan unik \texttt{(device\_id, msg\_id)}, validasi skema deklaratif \texttt{muatan\_v1.0.json} beserta perekaman \texttt{surat\_mati}, API dasbor D1--D6, serta kampanye OTA MQTT hingga keadaan \texttt{CONFIRMED}.
-  \item \textbf{BELUM / [PERLU VERIFIKASI]}: seluruh pengujian pada perangkat keras fisik ESP32-S3 (pembacaan sensor gas/suhu ADC, inferensi TinyML on-chip, partisi ganda \texttt{ota\_0}/\texttt{ota\_1}, reboot dan rollback perangkat keras, serta pengumpulan data lapangan \texttt{synthetic=false}), uji negatif OTA gagal/mandek, dan uji antarmuka peramban D1--D6 secara visual.
+  \item \textbf{Terverifikasi pada perangkat lunak}: autentikasi dan ACL per perangkat pada Mosquitto, pelacakan tiga keadaan perangkat (\texttt{online}, \texttt{offline\_\allowbreak pemberitahuan}, \texttt{offline\_\allowbreak hilang}), deduplikasi QoS 1 pada pasangan unik \texttt{(device\_id, msg\_id)}, validasi skema deklaratif \texttt{muatan\_v1.0.json} (\texttt{T-ING-01..05}) beserta perekaman \texttt{surat\_mati}, inspeksi visual panel dasbor D1--D6, kampanye OTA MQTT format Lampiran B hingga \texttt{CONFIRMED} maupun uji negatif \texttt{ROLLED\_BACK}, serta uji anti-injeksi dan reproduktibilitas rantai laporan otomatis.
+  \item \textbf{BELUM / [PERLU VERIFIKASI]}: pengujian pada perangkat keras fisik ESP32-S3 (pembacaan sensor gas/suhu ADC, inferensi TinyML on-chip, sinkronisasi SNTP nyata, partisi ganda \texttt{ota\_0}/\texttt{ota\_1} beserta reboot dan rollback perangkat keras), pengumpulan data lapangan berkesinambungan dari minimal dua papan fisik untuk uji hipotesis antarperangkat, serta berita acara integrasi lintas kelas \texttt{I1--I6}.
 \end{itemize}
 
 \section{Kesehatan Penerimaan dan Surat Mati}
@@ -57,43 +57,64 @@ Pada periode \periodeAwal{} s.d.\ \periodeAkhir{}, layanan ingestion mencatat \p
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.9\textwidth]{gambar/penerimaan_per_perangkat.pdf}
-\caption{Jumlah pesan diterima, ditolak, dan duplikat per perangkat. Dibuat dari \texttt{dat/penerimaan\_perangkat.dat} menggunakan \texttt{gnuplot/penerimaan\_per\_perangkat.gp}.}
+\includegraphics[width=0.9\textwidth]{gbr/penerimaan_per_perangkat.pdf}
+\caption{Jumlah pesan diterima, ditolak, dan duplikat per perangkat. Dibuat dari \texttt{hasil/dat/penerimaan\_perangkat.dat} menggunakan \texttt{laporan\_otomatis/gnuplot/penerimaan\_per\_perangkat.gp}.}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.9\textwidth]{gambar/alasan_penolakan.pdf}
-\caption{Sebaran alasan penolakan pada tabel \texttt{surat\_mati}. Dibuat dari \texttt{dat/alasan\_penolakan.dat} menggunakan \texttt{gnuplot/alasan\_penolakan.gp}.}
+\includegraphics[width=0.9\textwidth]{gbr/penerimaan_per_jam.pdf}
+\caption{Deret waktu kesehatan penerimaan per jam (diterima, ditolak, duplikat) pada zona waktu UTC. Dibuat dari \texttt{hasil/dat/penerimaan\_per\_jam.dat} menggunakan \texttt{laporan\_otomatis/gnuplot/penerimaan\_per\_jam.gp}.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{gbr/alasan_penolakan.pdf}
+\caption{Sebaran alasan penolakan pada tabel \texttt{surat\_mati}. Dibuat dari \texttt{hasil/dat/alasan\_penolakan.dat} menggunakan \texttt{laporan\_otomatis/gnuplot/alasan\_penolakan.gp}.}
 \end{figure}
 
 \begin{table}[H]
 \centering
 \caption{Rincian alasan penolakan pada tabel \texttt{surat\_mati}.}
+\label{tbl:alasantolak}
 \begin{tabular}{@{}lr@{}}
 \toprule
 \textbf{Alasan Penolakan} & \textbf{Jumlah} \\
 \midrule
-\input{tabel_alasan}
+\IfFileExists{tabel_alasan.tex}{\input{tabel_alasan}}{- & 0 \\ \bottomrule}
 \end{tabular}
 \end{table}
 
 \section{Ketersediaan Perangkat}
-Sebanyak \jumlahPerangkat{} perangkat terdaftar pada tabel \texttt{perangkat}: \perangkatOnline{} berstatus \texttt{online}, \perangkatOfflinePemberitahuan{} berstatus \texttt{offline\_pemberitahuan}, dan \perangkatOfflineHilang{} berstatus \texttt{offline\_hilang} melalui mekanisme Last Will and Testament (LWT).
+Sebanyak \jumlahPerangkat{} perangkat terdaftar pada tabel \texttt{perangkat}: \perangkatOnline{} berstatus \texttt{online}, \perangkatOfflinePemberitahuan{} berstatus \texttt{offline\_\allowbreak pemberitahuan}, dan \perangkatOfflineHilang{} berstatus \texttt{offline\_\allowbreak hilang} melalui mekanisme Last Will and Testament (LWT). Proporsi waktu daring dan jumlah episode luring dihitung secara deterministik dari tabel \texttt{riwayat\_state\_perangkat} terhadap batas akhir periode laporan.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{gbr/ketersediaan_perangkat.pdf}
+\caption{Proporsi waktu daring (\%) per perangkat pada periode laporan. Dibuat dari \texttt{hasil/dat/ketersediaan\_ringkas.dat} menggunakan \texttt{laporan\_otomatis/gnuplot/ketersediaan\_perangkat.gp}.}
+\end{figure}
 
 \begin{table}[H]
 \centering
-\caption{Status ketersediaan perangkat terkini pada basis data \texttt{iot5c}.}
-\begin{tabular}{@{}llllr@{}}
+\caption{Status ketersediaan, proporsi waktu daring, dan episode luring per perangkat.}
+{\small
+\begin{tabularx}{\textwidth}{@{}l X l r r r@{}}
 \toprule
-\textbf{ID Perangkat} & \textbf{Keadaan} & \textbf{Firmware} & \textbf{Alasan State} & \textbf{Durasi (dtk)} \\
+\textbf{ID} & \textbf{Keadaan (Alasan)} & \textbf{FW} & \textbf{Daring (\%)} & \textbf{Luring} & \textbf{Durasi (dtk)} \\
 \midrule
-\input{tabel_perangkat}
-\end{tabular}
+\IfFileExists{tabel_perangkat.tex}{\input{tabel_perangkat}}{- & Templat contoh. & - & 0,00 & 0 & 0 \\ \bottomrule}
+\end{tabularx}
+}
 \end{table}
 
 \section{Sebaran Hasil Inferensi Non-Sintetis}
-Penyaringan ketat \texttt{synthetic=false} menghasilkan \inferensiNonSintetis{} baris \texttt{telemetry/inference} pada periode laporan. Karena perangkat keras fisik ESP32-S3 belum terhubung, sebaran inferensi lapangan penuh berstatus \texttt{BELUM} / \texttt{[PERLU VERIFIKASI]}.
+Penyaringan ketat \texttt{synthetic=false} dan \texttt{di\_\allowbreak luar\_\allowbreak rentang=false} menghasilkan \inferensiNonSintetis{} baris topik \texttt{telemetry/\allowbreak inference} pada periode laporan. Untuk tugas regresi, ringkasan lima angka pada periode ini: \regresiRingkas{}. Karena papan fisik ESP32-S3 belum terhubung ke sensor gas nyata, sebaran inferensi lapangan penuh berstatus \texttt{BELUM} / \texttt{[PERLU VERIFIKASI]}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{gbr/inferensi_sebaran.pdf}
+\caption{Sebaran frekuensi label inferensi non-sintetis pada periode laporan. Dibuat dari \texttt{hasil/dat/inferensi\_label.dat} menggunakan \texttt{laporan\_otomatis/gnuplot/inferensi\_sebaran.gp}.}
+\end{figure}
 
 \begin{table}[H]
 \centering
@@ -102,47 +123,79 @@ Penyaringan ketat \texttt{synthetic=false} menghasilkan \inferensiNonSintetis{} 
 \toprule
 \textbf{ID Perangkat} & \textbf{Firmware} & \textbf{Label} & \textbf{Jumlah} \\
 \midrule
-\input{tabel_inferensi}
+\IfFileExists{tabel_inferensi.tex}{\input{tabel_inferensi}}{- & - & Templat contoh. & 0 \\ \bottomrule}
 \end{tabular}
 \end{table}
 
 \section{Kelatenan Ujung ke Ujung}
-Pengukuran selisih waktu terima server terhadap penanda waktu pesan (\texttt{waktu\_terima - ts}) pada \latensiSampel{} sampel non-sintetis menghasilkan median \latensiMedian{} ms, persentil ke-95 \latensiPsembilanlima{} ms, dan maksimum \latensiMaksimum{} ms. Karena jam pesan berasal dari klien uji pada host yang sama, pengukuran kelatenan jaringan nyata dengan ESP32-S3 melalui SNTP masih berstatus \texttt{[PERLU VERIFIKASI]}.
+Pengukuran selisih waktu terima server terhadap penanda waktu pesan (\texttt{waktu\_terima - ts}) pada \latensiSampel{} sampel non-sintetis dengan \texttt{ts\_sync=true} menghasilkan median \latensiMedian{} ms, persentil ke-95 \latensiPsembilanlima{} ms, dan maksimum \latensiMaksimum{} ms. Karena penanda waktu berasal dari klien uji pada host yang sama, pengukuran kelatenan jaringan nyata dengan ESP32-S3 melalui SNTP masih berstatus \texttt{[PERLU VERIFIKASI]}.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.9\textwidth]{gambar/latensi_cdf.pdf}
-\caption{Fungsi distribusi kumulatif (CDF) empiris kelatenan ujung ke ujung (ms) untuk sampel non-sintetis. Dibuat dari \texttt{dat/latensi\_cdf.dat} menggunakan \texttt{gnuplot/latensi\_cdf.gp}.}
+\includegraphics[width=0.9\textwidth]{gbr/latensi_cdf.pdf}
+\caption{Fungsi distribusi kumulatif (CDF) empiris kelatenan ujung ke ujung (ms) beserta garis persentil ke-95. Dibuat dari \texttt{hasil/dat/latensi\_cdf.dat} dan \texttt{hasil/dat/latensi\_p95.dat} menggunakan \texttt{laporan\_otomatis/gnuplot/latensi\_cdf.gp}.}
 \end{figure}
 
 \section{Kampanye Pembaruan OTA}
-Pada periode ini tercatat \kampanyeOtaTotal{} kampanye OTA dengan \kampanyeOtaSasaran{} sasaran perangkat: \kampanyeOtaBerhasil{} berhasil (\texttt{CONFIRMED}), \kampanyeOtaGagal{} gagal (\texttt{FAILED}), \kampanyeOtaRollback{} rollback (\texttt{ROLLED\_BACK}), dan \kampanyeOtaProses{} masih dalam proses.
+Pada periode ini tercatat \kampanyeOtaTotal{} kampanye OTA dengan \kampanyeOtaSasaran{} sasaran perangkat: \kampanyeOtaBerhasil{} berhasil (\texttt{CONFIRMED}), \kampanyeOtaGagal{} gagal (\texttt{FAILED}), \kampanyeOtaRollback{} rollback (\texttt{ROLLED\_BACK}), dan \kampanyeOtaProses{} masih dalam proses. Rekap transisi riwayat: \otaDurasiRingkas{}.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.9\textwidth]{gambar/ota_kampanye.pdf}
-\caption{Perbandingan target potongan dan potongan diterima per kampanye OTA. Dibuat dari \texttt{dat/ota\_kampanye.dat} menggunakan \texttt{gnuplot/ota\_kampanye.gp}.}
+\includegraphics[width=0.9\textwidth]{gbr/ota_kampanye.pdf}
+\caption{Perbandingan target potongan dan potongan diterima per kampanye OTA. Dibuat dari \texttt{hasil/dat/ota\_kampanye.dat} menggunakan \texttt{laporan\_otomatis/gnuplot/ota\_kampanye.gp}.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{gbr/ota_timeline.pdf}
+\caption{Diagram waktu transisi keadaan OTA per kampanye dan perangkat (\texttt{OFFERED} hingga \texttt{CONFIRMED}/\texttt{ROLLED\_BACK}). Dibuat dari \texttt{hasil/dat/ota\_timeline.dat} menggunakan \texttt{laporan\_otomatis/gnuplot/ota\_timeline.gp}.}
 \end{figure}
 
 \begin{table}[H]
 \centering
 \caption{Rincian status kampanye OTA per perangkat.}
-\begin{tabular}{@{}rlllrrl@{}}
+{\small
+\begin{tabularx}{\textwidth}{@{}l l l l r X@{}}
 \toprule
-\textbf{ID} & \textbf{Versi} & \textbf{Perangkat} & \textbf{Keadaan} & \textbf{Potongan} & \textbf{Durasi (dtk)} & \textbf{Alasan Gagal} \\
+\textbf{Kampanye} & \textbf{Versi} & \textbf{Perangkat} & \textbf{Keadaan} & \textbf{Potongan} & \textbf{Durasi \& Alasan} \\
 \midrule
-\input{tabel_ota}
+\IfFileExists{tabel_ota.tex}{\input{tabel_ota}}{- & - & - & - & 0/0 & Templat contoh. \\ \bottomrule}
+\end{tabularx}
+}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Lama rata-rata dan maksimum per keadaan OTA dari riwayat transisi.}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Keadaan OTA} & \textbf{Jumlah Transisi} & \textbf{Rata-rata (dtk)} & \textbf{Maksimum (dtk)} \\
+\midrule
+\IfFileExists{tabel_ota_durasi.tex}{\input{tabel_ota_durasi}}{- & 0 & 0,0000 & 0,0000 \\ \bottomrule}
 \end{tabular}
 \end{table}
 
 \section{Pembandingan Antarperangkat dan Uji Statistik}
-Status kelayakan uji pembandingan antarperangkat saat ini adalah \texttt{\statusPembandingan{}}. Uji hipotesis non-parametrik (Mann--Whitney U untuk dua perangkat atau Kruskal--Wallis untuk lebih dari dua perangkat pada versi firmware yang sama~\cite{mann1947test}) direncanakan untuk membandingkan distribusi skor/latensi dengan hipotesis nol $H_0$ tidak ada perbedaan sebaran antarperangkat dan $H_1$ terdapat perbedaan sebaran, disertai ukuran efek $r = |Z|/\sqrt{N}$ serta koreksi pembandingan ganda dan pemeriksaan autokorelasi deret waktu sebelum menarik kesimpulan. Seluruh hasil uji statistik antarperangkat berstatus \texttt{[PERLU VERIFIKASI]} hingga sampel non-sintetis dari minimal dua perangkat fisik tersedia.
+Status kelayakan uji pembandingan antarperangkat saat ini adalah \texttt{\statusPembandingan{}} (jumlah pembandingan: \jumlahPembandingan{}, batas $\alpha$ terkoreksi Bonferroni: \alphaTerkoreksi{}). Untuk setiap versi firmware dengan minimal dua perangkat ($\ge 3$ sampel per perangkat), uji hipotesis non-parametrik Mann--Whitney U~\cite{mann1947test} (2 perangkat) atau Kruskal--Wallis~\cite{kruskal1952use} ($>2$ perangkat) dijalankan pada sebaran latensi inferensi (\textmu s) dengan hipotesis nol $H_0$: tidak terdapat perbedaan sebaran latensi antarperangkat pada versi firmware yang sama, dan hipotesis alternatif $H_1$: terdapat perbedaan sebaran latensi antarperangkat. Pemeriksaan asumsi kemandirian deret waktu dilakukan melalui autokorelasi lag-1 ($|r_1| > 0{,}3$ dicatat sebagai keterbatasan), disertai pelaporan ukuran efek serta selang kepercayaan bootstrap 95\%.
+
+\begin{table}[H]
+\centering
+\caption{Hasil uji pembandingan antarperangkat pada firmware yang sama.}
+{\small
+\begin{tabularx}{\textwidth}{@{}l l l r r X@{}}
+\toprule
+\textbf{Firmware} & \textbf{Metode} & \textbf{Stat / $p$} & \textbf{Efek} & \textbf{CI 95\%} & \textbf{Kesimpulan \& Asumsi} \\
+\midrule
+\IfFileExists{tabel_pembandingan.tex}{\input{tabel_pembandingan}}{\texttt{BELUM} & - & - & - & - & Templat contoh. \\ \bottomrule}
+\end{tabularx}
+}
+\end{table}
 
 \section{Keterbatasan dan Daftar Verifikasi Lanjutan}
 \begin{enumerate}
-  \item \textbf{Perangkat keras ESP32-S3 dan sensor fisik}: pembacaan ADC, inferensi TinyML on-chip, sinkronisasi SNTP, dan partisi ganda OTA (\texttt{ota\_0}/\texttt{ota\_1}) berstatus \texttt{BELUM}.
-  \item \textbf{Uji negatif OTA}: simulasi hash tidak cocok, potongan hilang, dan deteksi perangkat \texttt{mandek} ($>60$ detik) berstatus \texttt{[PERLU VERIFIKASI]}.
-  \item \textbf{Uji antarmuka peramban}: verifikasi visual D1--D6 serta ekspor CSV di peramban berstatus \texttt{[PERLU VERIFIKASI]}.
+  \item \textbf{Perangkat keras ESP32-S3 dan sensor fisik}: pembacaan ADC, inferensi TinyML on-chip, sinkronisasi SNTP nyata, dan partisi ganda OTA (\texttt{ota\_0}/\texttt{ota\_1}) pada perangkat keras berstatus \texttt{BELUM}.
+  \item \textbf{Pembandingan antarperangkat fisik}: uji hipotesis antarperangkat pada perangkat keras nyata berstatus \texttt{[PERLU VERIFIKASI]} hingga tersedia sampel non-sintetis dari minimal dua papan ESP32-S3 berfirmware identik.
+  \item \textbf{Integrasi lintas kelas (\texttt{I1--I6})}: pengujian bersama pasangan Kelas 5A dan berita acara integrasi berstatus \texttt{BELUM}.
 \end{enumerate}
 
 \bibliographystyle{plain}
