@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};
-use std::{path::PathBuf, time::Duration};
+use std::{collections::HashSet, path::PathBuf, time::Duration};
 use tokio::time::sleep;
 use tower_http::services::ServeDir;
 
@@ -24,6 +24,7 @@ struct AppState {
     mqtt_pass: String,
     ota_dir: PathBuf,
     hasil_dir: PathBuf,
+    alarm_aktif_menit: i32,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +43,7 @@ struct InferensiQuery {
 #[derive(Deserialize)]
 struct UnggahOtaReq {
     versi: String,
+    fw_version_code: Option<i32>,
     catatan: Option<String>,
     data_b64: String,
 }
@@ -52,12 +54,47 @@ struct KampanyeOtaReq {
     device_ids: Vec<String>,
     ukuran_potongan: Option<i32>,
     jeda_ms: Option<u64>,
+    allow_downgrade: Option<bool>,
+    min_fw_version_code: Option<i32>,
+    timeout_unduh_s: Option<i32>,
+    timeout_self_test_s: Option<i32>,
 }
 
 type ApiErr = (StatusCode, Json<Value>);
 
 fn err_resp(code: StatusCode, msg: impl Into<String>) -> ApiErr {
     (code, Json(json!({ "error": msg.into() })))
+}
+
+fn id_sah(dev: &str) -> bool {
+    !dev.is_empty()
+        && dev.len() <= 64
+        && dev
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn hitung_version_code(versi: &str) -> Option<i32> {
+    let inti = versi.split(['-', '+']).next()?;
+    let mut bagian = inti.split('.');
+    let maj: i32 = bagian.next()?.parse().ok()?;
+    let min: i32 = bagian.next()?.parse().ok()?;
+    let pat: i32 = bagian.next()?.parse().ok()?;
+    if bagian.next().is_some() || maj < 0 || min < 0 || pat < 0 {
+        return None;
+    }
+    maj.checked_mul(10000)?
+        .checked_add(min.checked_mul(100)?)?
+        .checked_add(pat)
+}
+
+fn csv_quote(s: &str) -> String {
+    format!(
+        "\"{}\"",
+        s.replace('"', "\"\"")
+            .replace('\r', " ")
+            .replace('\n', " ")
+    )
 }
 
 #[tokio::main]
@@ -84,6 +121,11 @@ async fn run() -> Result<(), String> {
         .map_err(|_| "MQTT_PORT tidak sah")?;
     let mqtt_user = std::env::var("MQTT_USER").unwrap_or_else(|_| "platform5c".into());
     let mqtt_pass = std::env::var("MQTT_PASS").unwrap_or_default();
+    let alarm_aktif_menit: i32 = std::env::var("ALARM_AKTIF_MENIT")
+        .unwrap_or_else(|_| "30".into())
+        .parse()
+        .unwrap_or(30)
+        .clamp(1, 10080);
 
     let ota_dir = PathBuf::from(std::env::var("OTA_DIR").unwrap_or_else(|_| "ota_bin".into()));
     let hasil_dir = PathBuf::from(std::env::var("HASIL_DIR").unwrap_or_else(|_| "hasil".into()));
@@ -107,12 +149,23 @@ async fn run() -> Result<(), String> {
         mqtt_pass,
         ota_dir,
         hasil_dir,
+        alarm_aktif_menit,
     };
+
+    let st_csv = state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        loop {
+            interval.tick().await;
+            let _ = ekspor_registri_csv(&st_csv).await;
+        }
+    });
 
     let app = Router::new()
         .route("/api/ringkasan", get(get_ringkasan))
         .route("/api/inferensi", get(get_inferensi))
         .route("/api/ota/registri", get(get_ota_registri))
+        .route("/api/ota/registri.csv", get(get_ota_registri_csv))
         .route("/api/ota/unggah", post(post_ota_unggah))
         .route("/api/ota/kampanye", post(post_ota_kampanye))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
@@ -186,7 +239,49 @@ async fn get_ringkasan(
     let t_tot: i64 = total_row.try_get("t").unwrap_or(0);
     let u_tot: i64 = total_row.try_get("u").unwrap_or(0);
 
-    // D5: Surat mati terbaru
+    // D5: Laju jam ini & per jam (24 bucket terakhir)
+    let jam_ini_row = sqlx::query(
+        "SELECT COALESCE(SUM(diterima),0)::bigint AS d, COALESCE(SUM(ditolak),0)::bigint AS t, COALESCE(SUM(duplikat),0)::bigint AS u \
+         FROM penghitung WHERE jam = date_trunc('hour', now())",
+    )
+    .fetch_one(&st.pool)
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let j_d: i64 = jam_ini_row.try_get("d").unwrap_or(0);
+    let j_t: i64 = jam_ini_row.try_get("t").unwrap_or(0);
+    let j_u: i64 = jam_ini_row.try_get("u").unwrap_or(0);
+
+    let laju_per_jam: Vec<Value> = sqlx::query_scalar(
+        r#"
+        SELECT to_jsonb(l) FROM (
+            SELECT
+                jam,
+                COALESCE(SUM(diterima), 0)::bigint AS diterima,
+                COALESCE(SUM(ditolak), 0)::bigint AS ditolak,
+                COALESCE(SUM(duplikat), 0)::bigint AS duplikat
+            FROM penghitung
+            WHERE jam >= date_trunc('hour', now()) - INTERVAL '23 hours'
+            GROUP BY jam
+            ORDER BY jam DESC
+            LIMIT 24
+        ) l
+        "#,
+    )
+    .fetch_all(&st.pool)
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let (sum24_d, sum24_t, sum24_u) = laju_per_jam.iter().fold((0i64, 0i64, 0i64), |acc, item| {
+        (
+            acc.0 + item.get("diterima").and_then(|x| x.as_i64()).unwrap_or(0),
+            acc.1 + item.get("ditolak").and_then(|x| x.as_i64()).unwrap_or(0),
+            acc.2 + item.get("duplikat").and_then(|x| x.as_i64()).unwrap_or(0),
+        )
+    });
+    let r2 = |n: i64| ((n as f64 / 24.0) * 100.0).round() / 100.0;
+
+    // D5: Surat mati terbaru (aman untuk muatan non-UTF8)
     let surat_mati: Vec<Value> = sqlx::query_scalar(
         r#"
         SELECT to_jsonb(sm) FROM (
@@ -196,7 +291,7 @@ async fn get_ringkasan(
                 alasan,
                 COALESCE(versi_skema, '-') AS versi_skema,
                 waktu_terima,
-                left(convert_from(muatan, 'UTF8'), 160) AS cuplikan
+                left(encode(substring(muatan from 1 for 480), 'escape'), 160) AS cuplikan
             FROM surat_mati
             ORDER BY id DESC
             LIMIT 25
@@ -205,7 +300,7 @@ async fn get_ringkasan(
     )
     .fetch_all(&st.pool)
     .await
-    .unwrap_or_default();
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     // D6: Daftar alarm aktif dan riwayatnya
     let kejadian: Vec<Value> = sqlx::query_scalar(
@@ -219,6 +314,7 @@ async fn get_ringkasan(
                 COALESCE(tingkat, 'info') AS tingkat,
                 synthetic,
                 waktu_terima,
+                (tingkat IN ('peringatan','kritis') AND waktu_terima >= now() - make_interval(mins => $2)) AS aktif,
                 muatan
             FROM kejadian
             WHERE ($1::boolean = true OR synthetic = false)
@@ -228,6 +324,7 @@ async fn get_ringkasan(
         "#,
     )
     .bind(inc_syn)
+    .bind(st.alarm_aktif_menit)
     .fetch_all(&st.pool)
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -238,6 +335,7 @@ async fn get_ringkasan(
         SELECT to_jsonb(o) FROM (
             SELECT
                 op.kampanye_id,
+                k.campaign_id,
                 k.versi,
                 op.device_id,
                 op.keadaan,
@@ -267,11 +365,17 @@ async fn get_ringkasan(
         Json(json!({
             "waktu_server": chrono::Utc::now().to_rfc3339(),
             "include_synthetic": inc_syn,
+            "alarm_aktif_menit": st.alarm_aktif_menit,
             "perangkat": perangkat,
             "penghitung": {
                 "total": { "diterima": d_tot, "ditolak": t_tot, "duplikat": u_tot },
                 "per_perangkat": penghitung_dev
             },
+            "laju": {
+                "jam_ini": { "diterima": j_d, "ditolak": j_t, "duplikat": j_u },
+                "rata_per_jam_24j": { "diterima": r2(sum24_d), "ditolak": r2(sum24_t), "duplikat": r2(sum24_u) }
+            },
+            "laju_per_jam": laju_per_jam,
             "surat_mati": surat_mati,
             "kejadian": kejadian,
             "ota_perangkat": ota_perangkat
@@ -310,6 +414,10 @@ async fn get_inferensi(
                 muatan->>'tugas' AS tugas,
                 muatan->>'label' AS label,
                 muatan->'skor' AS skor,
+                CASE WHEN jsonb_typeof(muatan->'nilai') = 'number'
+                     THEN (muatan->>'nilai')::double precision
+                END AS nilai,
+                muatan->>'nilai_satuan' AS nilai_satuan,
                 (muatan->>'latensi_inferensi_us')::bigint AS latensi_inferensi_us
             FROM telemetri
             WHERE topik = 'telemetry/inference'
@@ -339,14 +447,14 @@ async fn get_ota_registri(
     State(st): State<AppState>,
 ) -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), ApiErr> {
     let firmware: Vec<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(f) FROM (SELECT versi, sha256, ukuran, COALESCE(catatan,'') AS catatan, diunggah FROM firmware ORDER BY diunggah DESC) f"
+        "SELECT to_jsonb(f) FROM (SELECT versi, fw_version_code, sha256, ukuran, COALESCE(catatan,'') AS catatan, diunggah FROM firmware ORDER BY diunggah DESC) f"
     )
     .fetch_all(&st.pool)
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let kampanye: Vec<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(k) FROM (SELECT id, versi, ukuran_potongan, jumlah_potongan, dibuat FROM kampanye_ota ORDER BY id DESC LIMIT 30) k"
+        "SELECT to_jsonb(k) FROM (SELECT id, campaign_id, versi, ukuran_potongan, jumlah_potongan, allow_downgrade, min_fw_version_code, timeout_unduh_s, timeout_self_test_s, dibuat FROM kampanye_ota ORDER BY id DESC LIMIT 30) k"
     )
     .fetch_all(&st.pool)
     .await
@@ -355,6 +463,21 @@ async fn get_ota_registri(
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(json!({ "firmware": firmware, "kampanye": kampanye })),
+    ))
+}
+
+async fn get_ota_registri_csv(
+    State(st): State<AppState>,
+) -> Result<([(header::HeaderName, &'static str); 2], String), ApiErr> {
+    let csv = ekspor_registri_csv(&st)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        csv,
     ))
 }
 
@@ -374,6 +497,22 @@ async fn post_ota_unggah(
             "Versi firmware hanya boleh alfanumerik, titik, strip, garis bawah",
         ));
     }
+    let version_code = match req.fw_version_code {
+        Some(c) if c > 0 => c,
+        Some(_) => {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                "fw_version_code harus bilangan bulat positif",
+            ))
+        }
+        None => hitung_version_code(versi).ok_or_else(|| {
+            err_resp(
+                StatusCode::BAD_REQUEST,
+                "fw_version_code wajib diisi bila versi tidak diawali semver X.Y.Z",
+            )
+        })?,
+    };
+
     let bytes = B64
         .decode(req.data_b64.trim())
         .map_err(|_| err_resp(StatusCode::BAD_REQUEST, "Base64 biner tidak sah"))?;
@@ -390,10 +529,11 @@ async fn post_ota_unggah(
 
     let catatan = req.catatan.unwrap_or_default();
     sqlx::query(
-        "INSERT INTO firmware(versi, sha256, ukuran, catatan) VALUES($1,$2,$3,$4) \
-         ON CONFLICT (versi) DO UPDATE SET sha256=EXCLUDED.sha256, ukuran=EXCLUDED.ukuran, catatan=EXCLUDED.catatan, diunggah=now()",
+        "INSERT INTO firmware(versi, fw_version_code, sha256, ukuran, catatan) VALUES($1,$2,$3,$4,$5) \
+         ON CONFLICT (versi) DO UPDATE SET fw_version_code=EXCLUDED.fw_version_code, sha256=EXCLUDED.sha256, ukuran=EXCLUDED.ukuran, catatan=EXCLUDED.catatan, diunggah=now()",
     )
     .bind(versi)
+    .bind(version_code)
     .bind(&sha_hex)
     .bind(ukuran)
     .bind(&catatan)
@@ -406,42 +546,102 @@ async fn post_ota_unggah(
     Ok(Json(json!({
         "ok": true,
         "versi": versi,
+        "fw_version_code": version_code,
         "sha256": sha_hex,
         "ukuran": ukuran
     })))
 }
 
-async fn ekspor_registri_csv(st: &AppState) -> Result<(), String> {
-    let rows = sqlx::query("SELECT versi, sha256, ukuran, COALESCE(catatan,''), diunggah::text FROM firmware ORDER BY diunggah DESC")
-        .fetch_all(&st.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-    let mut csv = String::from("versi,sha256,ukuran,catatan,diunggah\n");
+async fn ekspor_registri_csv(st: &AppState) -> Result<String, String> {
+    let rows = sqlx::query(
+        r#"
+        SELECT
+            f.versi,
+            COALESCE(f.fw_version_code, 0)::text AS fw_version_code,
+            f.sha256,
+            f.ukuran::text AS ukuran,
+            COALESCE(f.catatan, '') AS catatan,
+            to_char(f.diunggah AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS diunggah,
+            COALESCE(k.campaign_id, '') AS campaign_id,
+            COALESCE(op.device_id, '') AS device_id,
+            COALESCE(op.keadaan, '') AS keadaan_akhir,
+            COALESCE(op.potongan_diterima::text, '') AS potongan_diterima,
+            COALESCE(k.jumlah_potongan::text, '') AS jumlah_potongan,
+            COALESCE(op.alasan_gagal, '') AS alasan_gagal,
+            COALESCE(to_char(k.dibuat AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS kampanye_dibuat,
+            COALESCE(to_char(op.diperbarui AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS status_diperbarui
+        FROM firmware f
+        LEFT JOIN kampanye_ota k ON k.versi = f.versi
+        LEFT JOIN ota_perangkat op ON op.kampanye_id = k.id
+        ORDER BY f.diunggah DESC, k.id DESC NULLS LAST, op.device_id ASC NULLS LAST
+        "#,
+    )
+    .fetch_all(&st.pool)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut csv = String::from(
+        "versi,fw_version_code,sha256,ukuran,catatan,diunggah,campaign_id,device_id,keadaan_akhir,potongan_diterima,jumlah_potongan,alasan_gagal,kampanye_dibuat,status_diperbarui\n",
+    );
     for r in rows {
-        let v: String = r.try_get(0).unwrap_or_default();
-        let s: String = r.try_get(1).unwrap_or_default();
-        let u: i64 = r.try_get(2).unwrap_or(0);
-        let c: String = r.try_get::<String, _>(3).unwrap_or_default().replace('"', "'");
-        let d: String = r.try_get(4).unwrap_or_default();
-        csv.push_str(&format!("{v},{s},{u},\"{c}\",{d}\n"));
+        let g = |col: &str| -> String { r.try_get::<String, _>(col).unwrap_or_default() };
+        csv.push_str(&format!(
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+            csv_quote(&g("versi")),
+            g("fw_version_code"),
+            csv_quote(&g("sha256")),
+            g("ukuran"),
+            csv_quote(&g("catatan")),
+            csv_quote(&g("diunggah")),
+            csv_quote(&g("campaign_id")),
+            csv_quote(&g("device_id")),
+            csv_quote(&g("keadaan_akhir")),
+            g("potongan_diterima"),
+            g("jumlah_potongan"),
+            csv_quote(&g("alasan_gagal")),
+            csv_quote(&g("kampanye_dibuat")),
+            csv_quote(&g("status_diperbarui")),
+        ));
     }
-    std::fs::write(st.hasil_dir.join("registri_firmware.csv"), csv).map_err(|e| e.to_string())
+    std::fs::write(st.hasil_dir.join("registri_firmware.csv"), &csv).map_err(|e| e.to_string())?;
+    Ok(csv)
 }
 
 async fn post_ota_kampanye(
     State(st): State<AppState>,
     Json(req): Json<KampanyeOtaReq>,
 ) -> Result<Json<Value>, ApiErr> {
-    if req.device_ids.is_empty() {
+    let mut dilihat = HashSet::new();
+    let mut devs = Vec::new();
+    for raw in &req.device_ids {
+        let d = raw.trim();
+        if !id_sah(d) {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                format!("device_id tidak sah: '{d}' (wajib huruf kecil, angka, tanda hubung, 1..64)"),
+            ));
+        }
+        if dilihat.insert(d.to_string()) {
+            devs.push(d.to_string());
+        }
+    }
+    if devs.is_empty() {
         return Err(err_resp(StatusCode::BAD_REQUEST, "Pilih minimal 1 perangkat sasaran"));
     }
-    let fw_row = sqlx::query("SELECT sha256, ukuran, COALESCE(catatan,'') AS catatan FROM firmware WHERE versi=$1")
-        .bind(&req.versi)
-        .fetch_optional(&st.pool)
-        .await
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Versi firmware belum terdaftar"))?;
 
+    let fw_row = sqlx::query(
+        "SELECT COALESCE(fw_version_code, 0) AS fw_version_code, sha256, ukuran, COALESCE(catatan,'') AS catatan FROM firmware WHERE versi=$1",
+    )
+    .bind(&req.versi)
+    .fetch_optional(&st.pool)
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .ok_or_else(|| err_resp(StatusCode::NOT_FOUND, "Versi firmware belum terdaftar"))?;
+
+    let mut fw_version_code: i32 = fw_row.try_get("fw_version_code").unwrap_or(0);
+    if fw_version_code <= 0 {
+        fw_version_code = hitung_version_code(&req.versi).unwrap_or(0);
+    }
     let sha256: String = fw_row.try_get("sha256").unwrap_or_default();
     let ukuran: i64 = fw_row.try_get("ukuran").unwrap_or(0);
     let catatan: String = fw_row.try_get("catatan").unwrap_or_default();
@@ -452,18 +652,35 @@ async fn post_ota_kampanye(
     let ukuran_potongan = req.ukuran_potongan.unwrap_or(1024).clamp(128, 4096) as usize;
     let jumlah_potongan = bytes.chunks(ukuran_potongan).len() as i32;
     let jeda_ms = req.jeda_ms.unwrap_or(25).clamp(5, 500);
+    let allow_downgrade = req.allow_downgrade.unwrap_or(false);
+    let min_fw_version_code = req.min_fw_version_code.unwrap_or(0).max(0);
+    let timeout_unduh_s = req.timeout_unduh_s.unwrap_or(300).clamp(30, 3600);
+    let timeout_self_test_s = req.timeout_self_test_s.unwrap_or(120).clamp(10, 1800);
 
     let kampanye_id: i64 = sqlx::query_scalar(
-        "INSERT INTO kampanye_ota(versi, ukuran_potongan, jumlah_potongan) VALUES($1,$2,$3) RETURNING id",
+        "INSERT INTO kampanye_ota(versi, ukuran_potongan, jumlah_potongan, allow_downgrade, min_fw_version_code, timeout_unduh_s, timeout_self_test_s) \
+         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id",
     )
     .bind(&req.versi)
     .bind(ukuran_potongan as i32)
     .bind(jumlah_potongan)
+    .bind(allow_downgrade)
+    .bind(min_fw_version_code)
+    .bind(timeout_unduh_s)
+    .bind(timeout_self_test_s)
     .fetch_one(&st.pool)
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    for dev in &req.device_ids {
+    let campaign_id = format!("ota-{kampanye_id:06}");
+    sqlx::query("UPDATE kampanye_ota SET campaign_id=$1 WHERE id=$2")
+        .bind(&campaign_id)
+        .bind(kampanye_id)
+        .execute(&st.pool)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    for dev in &devs {
         sqlx::query(
             "INSERT INTO ota_perangkat(kampanye_id, device_id, keadaan, potongan_diterima, state_diperbarui, diperbarui) \
              VALUES($1,$2,'OFFERED',0,now(),now())",
@@ -473,12 +690,24 @@ async fn post_ota_kampanye(
         .execute(&st.pool)
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+        sqlx::query(
+            "INSERT INTO riwayat_ota_status(kampanye_id, device_id, state, alasan) VALUES($1,$2,'OFFERED',NULL)",
+        )
+        .bind(kampanye_id)
+        .bind(dev)
+        .execute(&st.pool)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     }
+
+    let _ = ekspor_registri_csv(&st).await;
 
     // Terbitkan offer + potongan di tugas latar belakang agar HTTP merespons cepat
     let st_bg = st.clone();
     let versi = req.versi.clone();
-    let devs = req.device_ids.clone();
+    let devs_bg = devs.clone();
+    let cid_bg = campaign_id.clone();
     tokio::spawn(async move {
         let mut opts = MqttOptions::new(
             format!("dasbor-ota-{kampanye_id}"),
@@ -494,16 +723,24 @@ async fn post_ota_kampanye(
             while eventloop.poll().await.is_ok() {}
         });
 
-        for dev in &devs {
+        let ts_now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        for dev in &devs_bg {
             let manifes = json!({
                 "schema_version": "1.0",
-                "kampanye_id": kampanye_id,
+                "campaign_id": cid_bg,
                 "device_id": dev,
-                "versi": versi,
-                "sha256": sha256,
-                "ukuran": ukuran,
-                "ukuran_potongan": ukuran_potongan,
-                "jumlah_potongan": jumlah_potongan,
+                "ts": ts_now,
+                "fw_version": versi,
+                "fw_version_code": fw_version_code,
+                "fw_sha256": sha256,
+                "fw_size_byte": ukuran,
+                "chunk_size_byte": ukuran_potongan,
+                "chunk_count": jumlah_potongan,
+                "chunk_encoding": "base64",
+                "min_fw_version_code": min_fw_version_code,
+                "allow_downgrade": allow_downgrade,
+                "timeout_unduh_s": timeout_unduh_s,
+                "timeout_self_test_s": timeout_self_test_s,
                 "catatan": catatan,
             });
             let topik_offer = format!("iot5/{}/{}/ota/offer", st_bg.tenant, dev);
@@ -518,14 +755,15 @@ async fn post_ota_kampanye(
             h.update(chunk);
             let c_sha = hex::encode(h.finalize());
             let c_b64 = B64.encode(chunk);
-            for dev in &devs {
+            for dev in &devs_bg {
                 let muatan = json!({
-                    "kampanye_id": kampanye_id,
-                    "versi": versi,
-                    "chunk_idx": idx,
-                    "jumlah_potongan": jumlah_potongan,
-                    "sha256": c_sha,
-                    "data_b64": c_b64,
+                    "schema_version": "1.0",
+                    "campaign_id": cid_bg,
+                    "device_id": dev,
+                    "seq": idx,
+                    "total": jumlah_potongan,
+                    "data": c_b64,
+                    "chunk_sha256": c_sha,
                 });
                 let topik_chunk = format!("iot5/{}/{}/ota/chunk", st_bg.tenant, dev);
                 let _ = client
@@ -541,6 +779,7 @@ async fn post_ota_kampanye(
     Ok(Json(json!({
         "ok": true,
         "kampanye_id": kampanye_id,
+        "campaign_id": campaign_id,
         "versi": req.versi,
         "jumlah_potongan": jumlah_potongan
     })))

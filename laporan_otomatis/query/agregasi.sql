@@ -34,7 +34,7 @@ SELECT
 FROM perangkat
 ORDER BY device_id;
 
--- 4. Kelatenan ujung ke ujung (non-sintetis, ts_sync = true)
+-- 4. Kelatenan ujung ke ujung (non-sintetis, dalam rentang, ts_sync = true)
 SELECT
   id,
   device_id,
@@ -42,12 +42,14 @@ SELECT
   GREATEST(0.0, EXTRACT(EPOCH FROM (waktu_terima - ts)) * 1000.0) AS latensi_ms
 FROM telemetri
 WHERE synthetic = false
+  AND di_luar_rentang = false
+  AND ts_sync = true
   AND ts IS NOT NULL
   AND waktu_terima >= :awal::date::timestamptz
   AND waktu_terima < (:akhir::date + INTERVAL '1 day')::timestamptz
 ORDER BY latensi_ms ASC;
 
--- 5. Sebaran label inferensi (non-sintetis)
+-- 5. Sebaran label inferensi (non-sintetis, dalam rentang)
 SELECT
   device_id,
   COALESCE(fw_version, '-') AS fw_version,
@@ -56,6 +58,7 @@ SELECT
 FROM telemetri
 WHERE topik = 'telemetry/inference'
   AND synthetic = false
+  AND di_luar_rentang = false
   AND waktu_terima >= :awal::date::timestamptz
   AND waktu_terima < (:akhir::date + INTERVAL '1 day')::timestamptz
 GROUP BY device_id, fw_version, label

@@ -130,7 +130,7 @@ def main() -> None:
         for r in rows:
             f.write(f"{aman_teks(r[0])} {aman_teks(r[1])} {aman_teks(r[2])} {aman_teks(r[3])} {r[4]}\n")
 
-    # 4. Kelatenan ujung ke ujung (hanya synthetic = false)
+    # 4. Kelatenan ujung ke ujung (hanya synthetic = false, dalam rentang, ts_sync = true)
     rows = jalankan_sql(
         psql_bin,
         db_url,
@@ -141,6 +141,8 @@ def main() -> None:
                ROUND(GREATEST(0.0, EXTRACT(EPOCH FROM (waktu_terima - ts)) * 1000.0)::numeric, 3)
         FROM telemetri
         WHERE synthetic = false
+          AND di_luar_rentang = false
+          AND ts_sync = true
           AND ts IS NOT NULL
           AND {rentang_terima}
         ORDER BY 4 ASC, id ASC;
@@ -151,7 +153,7 @@ def main() -> None:
         for r in rows:
             f.write(f"{r[3]} {r[0]} {aman_teks(r[1])} {aman_teks(r[2])}\n")
 
-    # 5. Sebaran inferensi (synthetic = false) + cacah baris dipakai/dikecualikan
+    # 5. Sebaran inferensi (synthetic = false, di_luar_rentang = false) + cacah baris dipakai/dikecualikan
     rows = jalankan_sql(
         psql_bin,
         db_url,
@@ -163,6 +165,7 @@ def main() -> None:
         FROM telemetri
         WHERE topik = 'telemetry/inference'
           AND synthetic = false
+          AND di_luar_rentang = false
           AND {rentang_terima}
         GROUP BY device_id, fw_version, muatan->>'label'
         ORDER BY device_id, fw_version, 3;
@@ -206,8 +209,8 @@ def main() -> None:
         db_url,
         f"""
         SELECT
-          (SELECT COUNT(*) FROM telemetri WHERE synthetic = false AND {rentang_terima}),
-          (SELECT COUNT(*) FROM telemetri WHERE synthetic = true OR NOT ({rentang_terima})),
+          (SELECT COUNT(*) FROM telemetri WHERE synthetic = false AND di_luar_rentang = false AND {rentang_terima}),
+          (SELECT COUNT(*) FROM telemetri WHERE synthetic = true OR di_luar_rentang = true OR NOT ({rentang_terima})),
           (SELECT COUNT(*) FROM kejadian WHERE synthetic = false AND {rentang_terima}),
           (SELECT COUNT(*) FROM kejadian WHERE synthetic = true OR NOT ({rentang_terima}));
         """,

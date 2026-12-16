@@ -27,15 +27,18 @@
     },
     "device_id": {
       "type": "string",
-      "pattern": "^[a-z0-9-]+$"
+      "pattern": "^[a-z0-9-]+$",
+      "maxLength": 64
     },
     "msg_id": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 128
     },
     "ts": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "format": "date-time"
     },
     "ts_sync": {
       "type": "boolean"
@@ -76,6 +79,30 @@
           "enum": [
             "klasifikasi",
             "regresi"
+          ]
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skor": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "nilai": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "nilai_satuan": {
+          "type": [
+            "string",
+            "null"
           ]
         },
         "latensi_inferensi_us": {
@@ -190,6 +217,10 @@
         "state"
       ],
       "properties": {
+        "campaign_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$"
+        },
         "state": {
           "type": "string",
           "enum": [
@@ -204,17 +235,78 @@
             "FAILED",
             "ROLLED_BACK"
           ]
+        },
+        "state_sebelumnya": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            null,
+            "IDLE",
+            "OFFERED",
+            "DOWNLOADING",
+            "VERIFYING",
+            "READY_TO_BOOT",
+            "REBOOTING",
+            "SELF_TEST",
+            "CONFIRMED",
+            "FAILED",
+            "ROLLED_BACK"
+          ]
+        },
+        "alasan": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            null,
+            "kampanye_selesai",
+            "kampanye_dibatalkan",
+            "rollback_selesai",
+            "manifes_tidak_sah",
+            "versi_turun",
+            "ukuran_melebihi_slot",
+            "unduh_tidak_lengkap",
+            "hash_tidak_cocok",
+            "tulis_flash_gagal",
+            "self_test_gagal",
+            "self_test_timeout",
+            "boot_gagal_watchdog"
+          ]
+        },
+        "chunk_diterima": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chunk_total": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
     "ota/ack": {
       "required": [
-        "chunk_idx"
+        "campaign_id",
+        "seq",
+        "diterima",
+        "chunk_hash_cocok"
       ],
       "properties": {
-        "chunk_idx": {
+        "campaign_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$"
+        },
+        "seq": {
           "type": "integer",
           "minimum": 0
+        },
+        "diterima": {
+          "type": "boolean"
+        },
+        "chunk_hash_cocok": {
+          "type": "boolean"
         }
       }
     }

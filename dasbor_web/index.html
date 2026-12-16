@@ -63,20 +63,20 @@
           <div class="kpi-card">
             <div class="kpi-label">Pesan Diterima (D5)</div>
             <div class="kpi-val" id="kpiDiterima">0</div>
-            <div class="kpi-sub" id="kpiLajuTerima">Semua perangkat</div>
+            <div class="kpi-sub" id="kpiLajuTerima">0/jam (jam ini) · 0/jam rata-rata 24j</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Ditolak / Surat Mati (D5)</div>
             <div class="kpi-val" id="kpiDitolak">0</div>
-            <div class="kpi-sub" id="kpiRasioTolak">0% rasio penolakan</div>
+            <div class="kpi-sub" id="kpiRasioTolak">0.0% rasio tolak (jam ini)</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Duplikat Dibuang (D5)</div>
             <div class="kpi-val" id="kpiDuplikat">0</div>
-            <div class="kpi-sub">Deduplikasi UNIQUE(device_id, msg_id)</div>
+            <div class="kpi-sub" id="kpiLajuDuplikat">0/jam (jam ini) · 0/jam rata-rata 24j</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Alarm Tercatat (D6)</div>
+            <div class="kpi-label">Alarm Aktif (D6)</div>
             <div class="kpi-val" id="kpiAlarm">0</div>
             <div class="kpi-sub" id="kpiMandek">0 OTA mandek</div>
           </div>
@@ -147,7 +147,7 @@
                     <th>Device ID</th>
                     <th>Model</th>
                     <th>Label</th>
-                    <th>Skor</th>
+                    <th>Skor / Nilai</th>
                     <th>Latensi (<span style="text-transform:none">µs</span>)</th>
                     <th>FW</th>
                     <th>Mode / Tanda</th>
@@ -189,8 +189,55 @@
 
             <section class="panel">
               <div class="section-heading">
-                <p class="eyebrow">D6 — DAFTAR ALARM &amp; KEJADIAN</p>
-                <h3>Alarm Aktif &amp; Riwayat</h3>
+                <p class="eyebrow">D5 — LAJU PENERIMAAN</p>
+                <h3>Laju per jam (24 jam terakhir)</h3>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Jam</th>
+                      <th>Diterima</th>
+                      <th>Ditolak</th>
+                      <th>Duplikat</th>
+                      <th>% Tolak</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyLaju">
+                    <tr><td colspan="5">Memuat laju per jam...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="section-heading">
+                <p class="eyebrow">D6 — ALARM AKTIF</p>
+                <h3>Daftar Alarm Aktif</h3>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Waktu</th>
+                      <th>Device ID</th>
+                      <th>Tingkat</th>
+                      <th>Jenis</th>
+                      <th>Keterangan</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyAlarmAktif">
+                    <tr><td colspan="5">Memuat alarm aktif...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="footnote" id="catatanAlarmAktif">Alarm aktif = tingkat peringatan/kritis dalam 30 menit terakhir (ALARM_AKTIF_MENIT).</p>
+            </section>
+
+            <section class="panel">
+              <div class="section-heading">
+                <p class="eyebrow">D6 — RIWAYAT ALARM &amp; KEJADIAN</p>
+                <h3>Riwayat Kejadian Terbaru</h3>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
@@ -274,6 +321,9 @@
                 <label>Versi Firmware
                   <input type="text" id="inpOtaVersi" placeholder="1.3.0" required>
                 </label>
+                <label>Kode Versi Numerik (opsional)
+                  <input type="number" id="inpOtaVersionCode" min="1" placeholder="Otomatis dari semver, mis. 10300">
+                </label>
                 <label>Catatan Perubahan
                   <input type="text" id="inpOtaCatatan" placeholder="Perbaikan model &amp; pengawas waktu">
                 </label>
@@ -299,6 +349,10 @@
                 </label>
                 <label>Ukuran Potongan (byte)
                   <input type="number" id="inpOtaChunkSize" value="1024" min="128" max="4096">
+                </label>
+                <label style="flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
+                  <input type="checkbox" id="chkAllowDowngrade">
+                  Izinkan penurunan versi (<code>allow_downgrade</code>)
                 </label>
                 <button type="submit" class="primary">Luncurkan Kampanye OTA</button>
                 <p id="msgKampanyeOta" class="footnote"></p>

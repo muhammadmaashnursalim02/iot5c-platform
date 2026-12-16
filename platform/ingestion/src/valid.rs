@@ -1,6 +1,9 @@
 //! Validasi deklaratif V1-V6, V8 berbasis berkas platform/skema/muatan_v1.0.json.
 //! V7 (duplikat) ditegakkan oleh batasan UNIQUE(device_id, msg_id) di PostgreSQL.
+use regex::Regex;
 use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 const SKEMA_BAWAAN: &str = include_str!("../../skema/muatan_v1.0.json");
 
@@ -105,23 +108,65 @@ fn periksa_blok(v: &Value, blok: &Value) -> Result<(), Tolak> {
     Ok(())
 }
 
+fn cocok_pola(pola: &str, teks: &str) -> bool {
+    static CACHE: OnceLock<Mutex<HashMap<String, Regex>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = cache.lock().expect("regex cache lock");
+    if !guard.contains_key(pola) {
+        let Ok(re) = Regex::new(pola) else {
+            return false;
+        };
+        guard.insert(pola.to_string(), re);
+    }
+    guard.get(pola).map(|re| re.is_match(teks)).unwrap_or(false)
+}
+
+fn cocok_tipe(val: &Value, tipe: &str) -> bool {
+    match tipe {
+        "string" => val.is_string(),
+        "boolean" => val.is_boolean(),
+        "integer" => val.is_i64() || val.is_u64(),
+        "number" => val.is_number(),
+        "array" => val.is_array(),
+        "object" => val.is_object(),
+        "null" => val.is_null(),
+        _ => true,
+    }
+}
+
 fn cocok_aturan(val: &Value, aturan: &Value) -> bool {
-    if let Some(tipe) = aturan.get("type").and_then(|t| t.as_str()) {
-        let ok = match tipe {
-            "string" => val.is_string(),
-            "boolean" => val.is_boolean(),
-            "integer" => val.is_i64() || val.is_u64(),
-            "number" => val.is_number(),
-            "array" => val.is_array(),
-            "object" => val.is_object(),
-            _ => true,
+    if let Some(t) = aturan.get("type") {
+        let ok = if let Some(tipe) = t.as_str() {
+            cocok_tipe(val, tipe)
+        } else if let Some(arr) = t.as_array() {
+            arr.iter().filter_map(|x| x.as_str()).any(|tp| cocok_tipe(val, tp))
+        } else {
+            true
         };
         if !ok {
             return false;
         }
     }
-    if let Some(min_len) = aturan.get("minLength").and_then(|m| m.as_u64()) {
-        if val.as_str().map(|s| (s.len() as u64) < min_len).unwrap_or(false) {
+    if let Some(s) = val.as_str() {
+        let panjang = s.chars().count() as u64;
+        if let Some(min_len) = aturan.get("minLength").and_then(|m| m.as_u64()) {
+            if panjang < min_len {
+                return false;
+            }
+        }
+        if let Some(max_len) = aturan.get("maxLength").and_then(|m| m.as_u64()) {
+            if panjang > max_len {
+                return false;
+            }
+        }
+        if let Some(pola) = aturan.get("pattern").and_then(|p| p.as_str()) {
+            if !cocok_pola(pola, s) {
+                return false;
+            }
+        }
+        if aturan.get("format").and_then(|f| f.as_str()) == Some("date-time")
+            && chrono::DateTime::parse_from_rfc3339(s).is_err()
+        {
             return false;
         }
     }
@@ -199,6 +244,26 @@ mod uji {
     #[test] fn v5() { assert_eq!(Skema::baku().periksa(ok().as_bytes(), "d2", "telemetry/inference").err(), Some(Tolak::IdTidakCocok)); }
     #[test] fn v6() { let s = vec![b' '; 5000]; assert_eq!(Skema::baku().periksa(&s, "d1", "telemetry/inference").err(), Some(Tolak::TerlaluBesar)); }
     #[test] fn v8() { let s = ok().replace("}", ",\"skor\":[2.0]}"); assert!(Skema::baku().periksa(s.as_bytes(), "d1", "telemetry/inference").unwrap().di_luar_rentang); }
+    #[test] fn device_id_pola_tidak_sah() {
+        let s = ok().replace("\"d1\"", "\"D1!\"");
+        assert_eq!(Skema::baku().periksa(s.as_bytes(), "D1!", "telemetry/inference").err(), Some(Tolak::TipeSalah("device_id".into())));
+    }
+    #[test] fn ts_bukan_rfc3339() {
+        let s = ok().replace("2027-01-15T08:30:00Z", "bukan-tanggal");
+        assert_eq!(Skema::baku().periksa(s.as_bytes(), "d1", "telemetry/inference").err(), Some(Tolak::TipeSalah("ts".into())));
+    }
+    #[test] fn ota_ack_sah_dan_hilang_campaign_id() {
+        let ack_ok = r#"{"schema_version":"1.0","device_id":"d1","msg_id":"m-ack","ts":"2027-01-15T08:30:00Z","ts_sync":true,"uptime_ms":10,"fw_version":"1.0.0","mode":"live","synthetic":false,"campaign_id":"ota-000001","seq":2,"diterima":true,"chunk_hash_cocok":true}"#;
+        assert!(Skema::baku().periksa(ack_ok.as_bytes(), "d1", "ota/ack").is_ok());
+        let ack_tanpa = ack_ok.replace(",\"campaign_id\":\"ota-000001\"", "");
+        assert_eq!(Skema::baku().periksa(ack_tanpa.as_bytes(), "d1", "ota/ack").err(), Some(Tolak::MedanHilang("campaign_id".into())));
+    }
+    #[test] fn ota_status_alasan_null_dan_ngawur() {
+        let st_null = r#"{"schema_version":"1.0","device_id":"d1","msg_id":"m-st1","ts":"2027-01-15T08:30:00Z","ts_sync":true,"uptime_ms":10,"fw_version":"1.0.0","mode":"live","synthetic":false,"campaign_id":"ota-000001","state":"DOWNLOADING","state_sebelumnya":"OFFERED","alasan":null}"#;
+        assert!(Skema::baku().periksa(st_null.as_bytes(), "d1", "ota/status").is_ok());
+        let st_ngawur = st_null.replace("\"alasan\":null", "\"alasan\":\"ngawur\"");
+        assert_eq!(Skema::baku().periksa(st_ngawur.as_bytes(), "d1", "ota/status").err(), Some(Tolak::TipeSalah("alasan".into())));
+    }
     #[test] fn tiga_keadaan() {
         let on: Value = serde_json::from_str(r#"{"status":"online","alasan":"boot"}"#).unwrap();
         let sd: Value = serde_json::from_str(r#"{"status":"offline","alasan":"shutdown"}"#).unwrap();
