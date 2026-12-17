@@ -35,6 +35,7 @@ sed -e "s|__PLATFORM_USER__|${MQTT_USER}|g" \
     "$ROOT/broker/acl.conf" > "$ROOT/broker/acl.runtime.conf"
 
 sed -e "s|__MQTT_PORT__|${MQTT_PORT:-1884}|g" \
+    -e "s|__MQTT_BIND__|${MQTT_BIND:-0.0.0.0}|g" \
     -e "s|__PASSWD_FILE__|${PASSWD_WIN}|g" \
     -e "s|__ACL_FILE__|${ACL_WIN}|g" \
     -e "s|__DATA_DIR__|${DATA_WIN}|g" \

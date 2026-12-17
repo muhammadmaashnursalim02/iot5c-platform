@@ -1,6 +1,6 @@
 # Platform IoT Kolaboratif — Kelas 5C (`iot5c-platform`)
 
-Repositori implementasi **Kelas 5C** untuk tugas kolaboratif mata kuliah Teknologi IoT: broker MQTT Mosquitto ber-ACL, layanan *ingestion* & validasi deklaratif Rust, basis data PostgreSQL 16, dasbor web Axum (`D1`–`D6`), peladen pembaruan OTA MQTT, dan rantai pembangkit laporan PDF otomatis.
+Repositori implementasi **Kelas 5C** untuk tugas kolaboratif mata kuliah Teknologi IoT: broker MQTT Mosquitto ber-ACL, layanan *ingestion* & validasi deklaratif Rust, basis data PostgreSQL 16, dasbor web Axum (`D1`–`D6`), peladen pembaruan OTA MQTT, firmware klien uji ESP32-S3 (`app0`/`app1` OTA & SNTP), serta rantai pembangkit laporan PDF otomatis.
 
 ---
 
@@ -11,13 +11,13 @@ Repositori implementasi **Kelas 5C** untuk tugas kolaboratif mata kuliah Teknolo
 - **Daftar Anggota & Kontribusi Aktual (Bagian 15.2 butir 1):**
   - `[ISI NAMA ANGGOTA 1]` (`[ISI NIM]`) — `[ISI pembagian kerja aktual, mis. Broker Mosquitto, ACL, Skema & Migrasi PostgreSQL]`
   - `[ISI NAMA ANGGOTA 2]` (`[ISI NIM]`) — `[ISI pembagian kerja aktual, mis. Layanan Ingestion Rust, Validasi Skema V1-V8, & Uji E2E]`
-  - `[ISI NAMA ANGGOTA 3]` (`[ISI NIM]`) — `[ISI pembagian kerja aktual, mis. Dasbor Axum D1-D6, Server OTA MQTT, & Rantai Laporan Otomatis]`
+  - `[ISI NAMA ANGGOTA 3]` (`[ISI NIM]`) — `[ISI pembagian kerja aktual, mis. Dasbor Axum D1-D6, Server OTA MQTT, Uji ESP32-S3, & Rantai Laporan Otomatis]`
 
 ---
 
 ## 2. Perintah Tunggal Kompilasi, Rantai Laporan, & Pengoperasian Platform
 
-> **Catatan Windows:** Pastikan PostgreSQL (`iot5c`) dan layanan terkait telah aktif, serta `.env` sudah dibuat dari [`.env.contoh`](.env.contoh) sebelum menjalankan layanan/pengujian basis data.
+> **Catatan Windows:** Pastikan PostgreSQL (`iot5c`) aktif dan `.env` sudah dibuat dari [`.env.contoh`](.env.contoh) sebelum menjalankan layanan/pengujian basis data.
 
 ### a. Perintah Tunggal Kompilasi Laporan Penugasan (`dok/laporan.pdf`)
 - **Windows (PowerShell):**
@@ -41,7 +41,7 @@ Repositori implementasi **Kelas 5C** untuk tugas kolaboratif mata kuliah Teknolo
   ```
   Periode tanggal (`<YYYY-MM-DD_awal> <YYYY-MM-DD_akhir>`) adalah parameter perintah, menghasilkan `hasil/dat/*.dat`, `hasil/stat.json` (+ `.sha256`), `hasil/penghitung_penerimaan.csv`, `hasil/gbr/*.pdf`, `hasil/perantara/nilai.tex`, `hasil/perantara/tabel_*.tex`, serta `hasil/laporan_<akhir>.pdf` (+ `.sha256`).
 
-### c. Pembangunan & Menjalankan Layanan Platform + Pengujian E2E
+### c. Pembangunan & Menjalankan Layanan Platform + Pengujian E2E & ESP32-S3
 ```powershell
 # 1. Siapkan .env lalu inisialisasi & migrasi PostgreSQL iot5c
 psql -U postgres -d iot5c -f platform/basisdata/skema.sql
@@ -56,11 +56,12 @@ cargo build --manifest-path platform/Cargo.toml
 .\platform\target\debug\ingestion.exe
 .\platform\target\debug\dasbor.exe
 
-# 4. Rangkaian uji otomatis perangkat lunak (alat/)
+# 4. Rangkaian uji otomatis perangkat lunak & perangkat keras ESP32-S3 (alat/)
 C:\Python314\python.exe alat\uji_acl_state_dedup.py
 C:\Python314\python.exe alat\uji_validasi_skema.py
 C:\Python314\python.exe alat\uji_dasbor_ota.py
 C:\Python314\python.exe alat\uji_ota_negatif.py
+C:\Python314\python.exe alat\uji_esp32_hw_ota.py
 C:\Python314\python.exe alat\uji_keamanan_laporan.py
 ```
 
@@ -75,13 +76,13 @@ Seluruh versi berikut tercatat langsung pada lingkungan pengembangan:
 | Python | `Python 3.14.7` |
 | Pustaka Python | `scipy 1.18.1`, `numpy 2.5.3`, `paho-mqtt 2.2.0` |
 | Rust & Cargo | `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, `cargo 1.99.1 (5f94df478 2026-08-27)` |
-| Crate `platform/ingestion` | `tokio 1`, `rumqttc 0.24`, `sqlx 0.8`, `serde_json 1`, `chrono 0.4`, `dotenvy 0.15`, `regex 1` (pinning lengkap di `platform/Cargo.lock`) |
+| Crate `platform/ingestion` | `tokio 1`, `rumqttc 0.24`, `sqlx 0.8`, `serde_json 1`, `chrono 0.4`, `dotenvy 0.15`, `regex 1` (pinning di `platform/Cargo.lock`) |
 | Crate `platform/dasbor` | `axum 0.8`, `tokio 1`, `tower-http 0.6`, `sqlx 0.8`, `serde 1`, `serde_json 1`, `chrono 0.4`, `dotenvy 0.15`, `rumqttc 0.24`, `sha2 0.10`, `hex 0.4`, `base64 0.22` |
+| Firmware ESP32-S3 | `arduino-cli 1.4.1`, core `esp32:esp32 3.3.8` (`esp32s3-libs 3.3.8`, partisi `app3M_fat9M_16MB`), `espflash` |
 | Basis Data | `PostgreSQL 16.16` |
 | Broker MQTT | `Eclipse Mosquitto 2.1.4` |
 | Grafik | `gnuplot 6.0 patchlevel 4` |
 | Distribusi TeX | `MiKTeX 25.12` (`MiKTeX-pdfTeX 4.23`, `MiKTeX-BibTeX 4.2`) |
-| ESP-IDF (perangkat keras) | Belum terpasang / belum digunakan (papan fisik ESP32-S3 belum tersedia) |
 
 ---
 
@@ -101,14 +102,16 @@ Seluruh angka pada [`hasil/laporan_20261217.pdf`](hasil/laporan_20261217.pdf) da
 | Gambar 7 (`ota_kampanye.pdf`) & Tabel 4 (`tabel_ota.tex`) | `hasil/dat/ota_kampanye.dat`, `hasil/registri_firmware.csv` | `tools/agregasi.py`, `gnuplot/ota_kampanye.gp`, `platform/dasbor/src/main.rs` |
 | Gambar 8 (`ota_timeline.pdf`) & Tabel 5 (`tabel_ota_durasi.tex`) | `hasil/dat/ota_riwayat.dat`, `hasil/dat/ota_timeline.dat` | `tools/agregasi.py`, `tools/statistik.py`, `gnuplot/ota_timeline.gp` |
 | Tabel 6 (`tabel_pembandingan.tex`) & Bagian 7 Uji Hipotesis | `hasil/dat/inferensi_sampel.dat`, `hasil/stat.json` | `tools/statistik.py`, `tools/bangkit_nilai.py` |
-| Tabel C.2 & C.3 (`dok/laporan.pdf`) | `hasil/surat_mati_contoh.csv`, `hasil/bukti_dedup.log`, `hasil/bukti_dasbor_ota.log`, `hasil/bukti_ota_negatif.log`, `hasil/bukti_reproduktibilitas.log`, `hasil/bukti_keamanan_laporan.log` | `alat/uji_*.py` |
+| Uji Perangkat Keras ESP32-S3 (`T-OTS-01`, `CONFIRMED`, `versi_turun`, `ROLLED_BACK`) | `hasil/bukti_esp32_hardware.log`, `hasil/serial_esp32_ota_e2e.log`, `hasil/registri_firmware.csv` | `alat/firmware_uji_5c/firmware_uji_5c.ino`, `alat/uji_esp32_hw_ota.py` |
+| Tangkapan Antarmuka Dasbor `D1–D6` | `dok/tangkapan_dasbor/dasbor_d1_d3.png`, `dasbor_d5_d6.png`, `dasbor_d4_ota.png` | `dasbor.exe` + `dasbor_web/` |
+| Tabel C.2 & C.3 (`dok/laporan.pdf`) | `hasil/surat_mati_contoh.csv`, `hasil/bukti_*.log` | `alat/uji_*.py` |
 
 ---
 
 ## 5. Daftar Butir yang Belum Selesai (Status Terbuka)
 
-1. **Pengujian pada perangkat keras fisik ESP32-S3:** firmware sensor/TinyML, penulisan partisi ganda `ota_0`/`ota_1`, reboot nyata, dan rollback fisik (`T-OTA-01..07`) belum dapat diuji karena papan ESP32-S3 belum tersedia.
-2. **Uji hipotesis antarperangkat fisik (`T-STA-03`):** skrip `laporan_otomatis/tools/statistik.py` (Mann–Whitney U, Kruskal–Wallis, lag-1 autocorrelation, bootstrap CI 95%, Bonferroni) sudah siap, namun syarat minimal dua perangkat dengan masing-masing >=3 sampel non-sintetis pada firmware identik belum terpenuhi.
+1. **Pembacaan larik sensor gas ADC eksternal nyata (`mode=live`):** papan fisik ESP32-S3 yang diuji berstatus polos, sehingga pembacaan baru mencakup sensor suhu internal chip serta inferensi TinyML acuan `replay`.
+2. **Uji hipotesis antarperangkat fisik (`T-STA-03`):** skrip `laporan_otomatis/tools/statistik.py` (Mann–Whitney U, Kruskal–Wallis, lag-1 autocorrelation, bootstrap CI 95%, Bonferroni) sudah siap, namun baru tersedia satu papan ESP32-S3 fisik sehingga syarat minimal dua perangkat dengan masing-masing >=3 sampel non-sintetis pada firmware identik belum terpenuhi.
 3. **Pembekuan kontrak M2 dan 6 sesi integrasi lintas kelas (`I1`–`I6`):** nilai `[ISI]` pada [`kontrak/kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) dan [`kontrak/kontrak_ota_v1.0.md`](kontrak/kontrak_ota_v1.0.md) menunggu koordinasi dengan pasangan Kelas 5A beserta penandatanganan `kontrak/berita_acara_integrasi_*.md`.
 4. **Identitas anggota & tanda tangan:** placeholder `[ISI ...]` pada README ini dan halaman Pernyataan Integritas [`dok/laporan.tex`](dok/laporan.tex) wajib dilengkapi anggota kelompok sebelum penyerahan arsip akhir.
 
@@ -118,17 +121,17 @@ Seluruh angka pada [`hasil/laporan_20261217.pdf`](hasil/laporan_20261217.pdf) da
 
 | Topik di Laporan | Alasan Verifikasi Belum Dapat Dilakukan |
 |---|---|
-| `T-OTS-01` & perilaku OTA nyata (`ota_0`/`ota_1`, reboot, self-test fisik) | Server OTA sudah diverifikasi end-to-end dengan simulator MQTT (`alat/uji_dasbor_ota.py` & `alat/uji_ota_negatif.py`), tetapi verifikasi terhadap bootloader dan partisi flash ESP32-S3 asli menunggu papan fisik. |
-| Sebaran inferensi lapangan non-sintetis (`Section 4`) | Sampel non-sintetis saat ini berasal dari klien uji perangkat lunak tanpa pembacaan ADC sensor gas nyata maupun model TinyML terpasang di papan. |
-| Kelatenan ujung ke ujung nyata & sinkronisasi SNTP (`Section 5`) | Klien uji berjalan pada host lokal (`127.0.0.1`) bersama broker Mosquitto, sehingga belum mengukur keterlambatan Wi-Fi dan jam SNTP ESP32-S3 nyata. |
-| Pembandingan antarperangkat fisik (`T-STA-03`) | Baru tersedia satu perangkat uji simulasi sehingga uji perbandingan dua perangkat fisik berfirmware identik belum bisa menarik simpulan. |
+| Cakupan inferensi sensor gas nyata (`mode=live`, `Section 4`) | Pengujian papan ESP32-S3 fisik menggunakan papan polos tanpa modul larik sensor gas eksternal (`TGS26xx`/`MQxxx`), sehingga yang terverifikasi di papan adalah suhu internal chip dan inferensi vektor acuan TinyML `mode=replay`. |
+| Pembandingan antarperangkat fisik (`T-STA-03`) | Baru tersedia satu unit ESP32-S3 fisik (`g00-b01`), sehingga belum dapat menguji kesetaraan distribusi latensi inferensi antar dua papan fisik berfirmware identik. |
+| Integrasi lintas kelas (`I1`–`I6`) | Sesi pengujian gabungan beserta berita acara dengan tim Kelas 5A belum dilaksanakan. |
 
 ---
 
 ## 7. Pernyataan Kebersihan Kredensial & Kunci Privat
 
 Arsip repositori ini **tidak memuat kredensial, kata sandi, token, maupun kunci privat/sertifikat klien (`.pem`, `.key`)**:
-- Templat konfigurasi disediakan tanpa nilai rahasia di [`.env.contoh`](.env.contoh), sementara berkas sensitif (`.env`, `broker/passwd`, `broker/*.runtime.conf`, `*.pem`, `*.key`, `hasil/`, `ota_bin/`) dikecualikan melalui [`.gitignore`](.gitignore).
+- Templat konfigurasi disediakan tanpa nilai rahasia di [`.env.contoh`](.env.contoh) dan [`alat/firmware_uji_5c/secrets.h.contoh`](alat/firmware_uji_5c/secrets.h.contoh), sementara berkas sensitif (`.env`, `alat/firmware_uji_5c/secrets.h`, `broker/passwd`, `broker/*.runtime.conf`, `*.pem`, `*.key`, `hasil/`, `ota_bin/`) dikecualikan melalui [`.gitignore`](.gitignore).
+- Tangkapan layar di `dok/tangkapan_dasbor/` tidak menampilkan bilah alamat, token, maupun kredensial.
 - Pemindaian otomatis oleh [`alat/uji_keamanan_laporan.py`](alat/uji_keamanan_laporan.py) (`T-SEC-04`) terhadap seluruh berkas terlacak Git maupun seluruh riwayat commit (`git log -p --all`) menghasilkan **0 temuan** dan belum pernah ada rahasia yang ter-commit.
 
 ---
@@ -139,8 +142,8 @@ Arsip repositori ini **tidak memuat kredensial, kata sandi, token, maupun kunci 
 - `platform/` — layanan Rust (`ingestion/`, `dasbor/`), skema validasi JSON (`skema/muatan_v1.0.json`), DDL & migrasi (`basisdata/`)
 - `broker/` — templat konfigurasi & ACL Mosquitto serta skrip pembentuk sandi lokal (`siapkan_broker.sh`)
 - `dasbor_web/` — aset antarmuka web panel `D1`–`D6`
-- `alat/` — simulator dan skrip pengujian otomatis E2E (`uji_*.py`)
+- `alat/` — simulator, skrip pengujian E2E (`uji_*.py`), serta firmware klien uji ESP32-S3 (`firmware_uji_5c/`)
 - `laporan_otomatis/` — kueri SQL, skrip agregasi/statistik/nilai, templat `.gp` & `.tex`, dan pembangkit satu perintah `jalankan.sh`
-- `hasil/` — keluaran lokal ter-gitignore (`stat.json`, `.dat`, `.pdf`, `.csv`, `bukti_*.log`)
-- `dok/` — sumber laporan penugasan [`laporan.tex`](dok/laporan.tex), [`referensi.bib`](dok/referensi.bib), skrip [`kompilasi.sh`](dok/kompilasi.sh), dan hasil [`laporan.pdf`](dok/laporan.pdf)
+- `hasil/` — keluaran lokal ter-gitignore (`stat.json`, `.dat`, `.pdf`, `.csv`, `bukti_*.log`, `serial_esp32_*.log`)
+- `dok/` — sumber laporan penugasan [`laporan.tex`](dok/laporan.tex), [`referensi.bib`](dok/referensi.bib), skrip [`kompilasi.sh`](dok/kompilasi.sh), tangkapan antarmuka [`tangkapan_dasbor/`](dok/tangkapan_dasbor/), dan hasil [`laporan.pdf`](dok/laporan.pdf)
 - `kontrak/` — [`kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) & [`kontrak_ota_v1.0.md`](kontrak/kontrak_ota_v1.0.md)

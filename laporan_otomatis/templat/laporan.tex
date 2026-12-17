@@ -38,7 +38,7 @@ SHA-256 \texttt{hasil/stat.json} & \texttt{\small \hashStatTampil{}} \\
 \end{table}
 
 \section*{Pernyataan Integritas}
-Laporan ini dibangkitkan secara otomatis dari basis data \texttt{iot5c} melalui rantai kueri SQL, skrip agregasi, penghitungan statistik (\texttt{hasil/stat.json}), dan grafik \texttt{gnuplot}. Seluruh angka hasil pada dokumen ini disuntikkan melalui berkas \texttt{nilai.tex} tanpa pengetikan manual. Data uji simulasi bertanda \texttt{synthetic=true} serta data di luar rentang (\texttt{di\_\allowbreak luar\_\allowbreak rentang=true}) disaring keluar dari statistik inferensi dan kelatenan laporan. Komponen yang belum teruji pada perangkat keras fisik ESP32-S3 serta uji integrasi lintas kelas dinyatakan jujur sebagai \texttt{BELUM} atau \texttt{[PERLU VERIFIKASI]}.
+Laporan ini dibangkitkan secara otomatis dari basis data \texttt{iot5c} melalui rantai kueri SQL, skrip agregasi, penghitungan statistik (\texttt{hasil/stat.json}), dan grafik \texttt{gnuplot}. Seluruh angka hasil pada dokumen ini disuntikkan melalui berkas \texttt{nilai.tex} tanpa pengetikan manual. Data uji simulasi bertanda \texttt{synthetic=true} serta data di luar rentang (\texttt{di\_\allowbreak luar\_\allowbreak rentang=true}) disaring keluar dari statistik inferensi dan kelatenan laporan. Komponen yang belum tersedia pada pengujian saat ini (larik sensor gas eksternal \texttt{mode=live}, papan kedua untuk pembandingan antarperangkat, serta uji integrasi lintas kelas) dinyatakan jujur sebagai \texttt{BELUM} atau \texttt{[PERLU VERIFIKASI]}.
 
 \tableofcontents
 \newpage
@@ -48,8 +48,8 @@ Platform IoT Kelas 5C telah dibangun dan diverifikasi pada lapisan perangkat lun
 
 Status cakupan saat ini terbagi menjadi dua bagian:
 \begin{itemize}
-  \item \textbf{Terverifikasi pada perangkat lunak}: autentikasi dan ACL per perangkat pada Mosquitto, pelacakan tiga keadaan perangkat (\texttt{online}, \texttt{offline\_\allowbreak pemberitahuan}, \texttt{offline\_\allowbreak hilang}), deduplikasi QoS 1 pada pasangan unik \texttt{(device\_id, msg\_id)}, validasi skema deklaratif \texttt{muatan\_v1.0.json} (\texttt{T-ING-01..05}) beserta perekaman \texttt{surat\_mati}, inspeksi visual panel dasbor D1--D6, kampanye OTA MQTT format Lampiran B hingga \texttt{CONFIRMED} maupun uji negatif \texttt{ROLLED\_BACK}, serta uji anti-injeksi dan reproduktibilitas rantai laporan otomatis.
-  \item \textbf{BELUM / [PERLU VERIFIKASI]}: pengujian pada perangkat keras fisik ESP32-S3 (pembacaan sensor gas/suhu ADC, inferensi TinyML on-chip, sinkronisasi SNTP nyata, partisi ganda \texttt{ota\_0}/\texttt{ota\_1} beserta reboot dan rollback perangkat keras), pengumpulan data lapangan berkesinambungan dari minimal dua papan fisik untuk uji hipotesis antarperangkat, serta berita acara integrasi lintas kelas \texttt{I1--I6}.
+  \item \textbf{Terverifikasi pada perangkat lunak dan papan fisik ESP32-S3 tunggal}: autentikasi dan ACL per perangkat pada Mosquitto, pelacakan tiga keadaan perangkat (\texttt{online}, \texttt{offline\_\allowbreak pemberitahuan}, \texttt{offline\_\allowbreak hilang}), deduplikasi QoS~1 pada kunci (\texttt{device\_id}, \texttt{msg\_id}), validasi skema deklaratif \texttt{muatan\_\allowbreak v1.0.json} (\texttt{T-ING-01..05}) beserta perekaman \texttt{surat\_\allowbreak mati}, inspeksi visual panel dasbor D1--D6, kampanye OTA MQTT format Lampiran~B baik simulasi maupun perangkat keras ESP32-S3 nyata pada partisi ganda \texttt{app0}/\allowbreak\texttt{app1} (\texttt{1.2.3} ke \texttt{1.3.0-hw} berstatus \texttt{CONFIRMED}, tolak penurunan versi \texttt{versi\_\allowbreak turun}, dan uji gagal mandiri \texttt{1.4.0-failtest} berstatus \texttt{ROLLED\_\allowbreak BACK} ke \texttt{1.3.0-hw}), sinkronisasi SNTP UTC nyata (\texttt{ts\_\allowbreak sync=true}), pembacaan sensor suhu internal \emph{chip}, inferensi TinyML acuan \emph{on-chip} (\texttt{mode=replay}), serta uji anti-injeksi dan reproduktibilitas rantai laporan otomatis.
+  \item \textbf{BELUM / [PERLU VERIFIKASI]}: pembacaan larik sensor gas ADC eksternal nyata (\texttt{mode=live}), pengumpulan data lapangan berkesinambungan dari minimal dua papan fisik berfirmware identik untuk uji hipotesis antarperangkat (\texttt{T-STA-03}), serta berita acara integrasi lintas kelas \texttt{I1--I6} bersama pasangan Kelas~5A.
 \end{itemize}
 
 \section{Kesehatan Penerimaan dan Surat Mati}
@@ -108,7 +108,7 @@ Sebanyak \jumlahPerangkat{} perangkat terdaftar pada tabel \texttt{perangkat}: \
 \end{table}
 
 \section{Sebaran Hasil Inferensi Non-Sintetis}
-Penyaringan ketat \texttt{synthetic=false} dan \texttt{di\_\allowbreak luar\_\allowbreak rentang=false} menghasilkan \inferensiNonSintetis{} baris topik \texttt{telemetry/\allowbreak inference} pada periode laporan. Untuk tugas regresi, ringkasan lima angka pada periode ini: \regresiRingkas{}. Karena papan fisik ESP32-S3 belum terhubung ke sensor gas nyata, sebaran inferensi lapangan penuh berstatus \texttt{BELUM} / \texttt{[PERLU VERIFIKASI]}.
+Penyaringan ketat \texttt{synthetic=false} dan \texttt{di\_\allowbreak luar\_\allowbreak rentang=false} menghasilkan \inferensiNonSintetis{} baris topik \texttt{telemetry/\allowbreak inference} pada periode laporan (mencakup inferensi TinyML acuan \emph{on-chip} dari ESP32-S3 fisik dengan \texttt{mode=replay} dan uji perangkat lunak). Untuk tugas regresi, ringkasan lima angka pada periode ini: \regresiRingkas{}. Karena papan ESP32-S3 diuji polos tanpa larik sensor gas eksternal, cakupan inferensi sensor gas nyata (\texttt{mode=live}) berstatus \texttt{BELUM} / \texttt{[PERLU VERIFIKASI]}.
 
 \begin{figure}[H]
 \centering
@@ -128,7 +128,7 @@ Penyaringan ketat \texttt{synthetic=false} dan \texttt{di\_\allowbreak luar\_\al
 \end{table}
 
 \section{Kelatenan Ujung ke Ujung}
-Pengukuran selisih waktu terima server terhadap penanda waktu pesan (\texttt{waktu\_terima - ts}) pada \latensiSampel{} sampel non-sintetis dengan \texttt{ts\_sync=true} menghasilkan median \latensiMedian{} ms, persentil ke-95 \latensiPsembilanlima{} ms, dan maksimum \latensiMaksimum{} ms. Karena penanda waktu berasal dari klien uji pada host yang sama, pengukuran kelatenan jaringan nyata dengan ESP32-S3 melalui SNTP masih berstatus \texttt{[PERLU VERIFIKASI]}.
+Pengukuran selisih waktu terima server terhadap penanda waktu pesan (\texttt{waktu\_terima - ts}) pada \latensiSampel{} sampel non-sintetis dengan \texttt{ts\_sync=true} (mencakup paket Wi-Fi + SNTP nyata dari ESP32-S3 fisik serta sampel uji lokal) menghasilkan median \latensiMedian{} ms, persentil ke-95 \latensiPsembilanlima{} ms, dan maksimum \latensiMaksimum{} ms. Catatan integritas: nilai tersebut mencakup selisih jam SNTP papan ESP32-S3 terhadap jam sistem host (\emph{clock offset} residual).
 
 \begin{figure}[H]
 \centering
@@ -193,8 +193,8 @@ Status kelayakan uji pembandingan antarperangkat saat ini adalah \texttt{\status
 
 \section{Keterbatasan dan Daftar Verifikasi Lanjutan}
 \begin{enumerate}
-  \item \textbf{Perangkat keras ESP32-S3 dan sensor fisik}: pembacaan ADC, inferensi TinyML on-chip, sinkronisasi SNTP nyata, dan partisi ganda OTA (\texttt{ota\_0}/\texttt{ota\_1}) pada perangkat keras berstatus \texttt{BELUM}.
-  \item \textbf{Pembandingan antarperangkat fisik}: uji hipotesis antarperangkat pada perangkat keras nyata berstatus \texttt{[PERLU VERIFIKASI]} hingga tersedia sampel non-sintetis dari minimal dua papan ESP32-S3 berfirmware identik.
+  \item \textbf{Sensor gas eksternal (\texttt{mode=live})}: pengujian OTA partisi ganda, SNTP nyata, suhu internal \emph{chip}, dan inferensi TinyML \texttt{replay} telah terverifikasi pada satu papan fisik ESP32-S3, sedangkan pembacaan larik sensor gas ADC eksternal berstatus \texttt{BELUM} / \texttt{[PERLU VERIFIKASI]} karena pengujian dilakukan pada papan polos.
+  \item \textbf{Pembandingan antarperangkat fisik}: uji hipotesis antarperangkat pada perangkat keras nyata berstatus \texttt{BELUM} / \texttt{[PERLU VERIFIKASI]} hingga tersedia sampel non-sintetis dari minimal dua papan ESP32-S3 berfirmware identik.
   \item \textbf{Integrasi lintas kelas (\texttt{I1--I6})}: pengujian bersama pasangan Kelas 5A dan berita acara integrasi berstatus \texttt{BELUM}.
 \end{enumerate}
 

@@ -80,7 +80,7 @@ def main() -> None:
     port = int(env.get("MQTT_PORT", "1884"))
     tenant = env.get("TENANT", "uji")
     devs = dict(x.split(":", 1) for x in env["MQTT_DEVICES"].split(",") if ":" in x)
-    dev = "g00-b01"
+    dev = "g00-b02"
     dev_pass = devs[dev]
 
     awal, akhir = "2026-12-11", "2026-12-17"
@@ -92,6 +92,13 @@ def main() -> None:
         if mp.exists():
             mp.unlink()
 
+    max_rs_id = int(sql_exec(db_url, "SELECT COALESCE(MAX(id),0) FROM riwayat_state_perangkat;").splitlines()[-1])
+    prev_dev = sql_exec(
+        db_url,
+        f"SELECT fw_version, slot_aktif, keadaan, alasan_state, terakhir_terlihat::text, state_diperbarui::text "
+        f"FROM perangkat WHERE device_id='{dev}';",
+    )
+
     # 1. T-SEC-01 & T-SEC-02: Kirim muatan injeksi karakter khusus LaTeX & pola perintah shell
     payload_inj = {
         "schema_version": "1.0",
@@ -100,7 +107,7 @@ def main() -> None:
         "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "ts_sync": True,
         "uptime_ms": 15000,
-        "fw_version": "1.2.3",
+        "fw_version": "1.2.0",
         "mode": "live",
         "synthetic": False,
         "model_id": "kopi_svm_v1",
@@ -129,8 +136,17 @@ def main() -> None:
         assert pdf_path.exists() and pdf_path.stat().st_size > 1024
         cek_log_bersih(log_path)
     finally:
-        # Bersihkan baris uji injeksi dari DB agar laporan bersih
+        # Bersihkan jejak uji injeksi & pulihkan state perangkat agar watchdog 90s tidak mengubah stat.json saat T-REP-02
         sql_exec(db_url, f"DELETE FROM telemetri WHERE msg_id='{inj_msg_id}';")
+        sql_exec(db_url, f"DELETE FROM riwayat_state_perangkat WHERE id > {max_rs_id} AND device_id='{dev}';")
+        if prev_dev and "|" in prev_dev:
+            pfw, pslot, pkead, palas, pts, pupd = prev_dev.split("|")
+            sql_exec(
+                db_url,
+                f"UPDATE perangkat SET fw_version='{pfw}', slot_aktif='{pslot}', keadaan='{pkead}', "
+                f"alasan_state='{palas}', terakhir_terlihat='{pts}'::timestamptz, state_diperbarui='{pupd}'::timestamptz "
+                f"WHERE device_id='{dev}';",
+            )
 
     # 2. T-REP-02: Dua kali menjalankan atas periode sama menghasilkan stat.json SHA-256 identik
     stat_path = ROOT / "hasil" / "stat.json"
