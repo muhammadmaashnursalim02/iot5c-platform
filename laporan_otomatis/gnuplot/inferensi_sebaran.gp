@@ -12,4 +12,5 @@ set rmargin 3
 set yrange [0:*]
 set offsets 0, 0, graph 0.12, 0
 unset key
-plot "hasil/dat/inferensi_label.dat" using 3:xtic(2) lc rgb "#1f77b4" fillstyle pattern 2
+clean(s) = (i = strstrt(s, '_'), i > 0 ? s[1:i-1].' '.clean(s[i+1:*]) : s)
+plot "hasil/dat/inferensi_label.dat" using 3:xtic(clean(stringcolumn(2))) lc rgb "#1f77b4" fillstyle pattern 2
