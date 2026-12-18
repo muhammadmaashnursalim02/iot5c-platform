@@ -17,8 +17,8 @@ iot5/{tenant}/{device_id}/{kategori}/{subtopik}
 | Komponen | Bentuk & Aturan | Keterangan |
 |---|---|---|
 | `iot5` | Awalan tetap | Awalan tetap untuk seluruh proyek mata kuliah. |
-| `{tenant}` | Alfanumerik / tanda hubung (`[ISI_DARI_DOSEN]`) | Pengenal pasangan kelompok yang ditetapkan dosen. Pengujian perangkat lunak lokal Kelas 5C memakai nilai `uji` melalui konfigurasi `.env`. |
-| `{device_id}` | `^[a-z0-9-]+$`, maks 64 karakter | Unik per papan fisik (mis. `g01-b01`, uji lokal `g00-b01..g00-b03`), tidak boleh dipakai ulang. Wajib sama persis dengan username MQTT dan medan `device_id` di dalam JSON. |
+| `{tenant}` | Alfanumerik / tanda hubung (`uji` sementara; `[ISI_DARI_DOSEN]` saat final) | Pengenal pasangan kelompok. Pengujian aktif pada broker daring Railway (`roundhouse.proxy.rlwy.net:43571`, dasbor `https://iot5c-platform-production.up.railway.app`) maupun uji lokal `.env` sementara memakai `uji` hingga ada penyesuaian resmi dari dosen. |
+| `{device_id}` | `^[a-z0-9-]+$`, maks 64 karakter | Unik per papan fisik, tidak boleh dipakai ulang, serta wajib sama persis dengan `username` MQTT dan medan `device_id` di JSON. Alokasi uji aktif saat ini: `g00-b01` (papan ESP32-S3 Kelompok 7 / 5C), `g00-b02` dan `g00-b03` (papan 1 & 2 mitra Kelas 5A). |
 | `{kategori}` | `telemetry`, `event`, `ota`, atau `state` | Tetap sesuai kategori; kategori lain ditolak. |
 | `{subtopik}` | Subtopik baku pada Tabel A.2 | Menentukan aturan validasi skema dan tabel penyimpanan PostgreSQL. |
 
@@ -159,3 +159,4 @@ Sesuai `broker/acl.conf` dan `broker/mosquitto.conf` (`allow_anonymous false`):
 | Versi | Tanggal | Disetujui oleh | Perubahan |
 |---|---|---|---|
 | 1.0-draf | 2026-12-16 | `[5A]` (menunggu) / `5C` | Draf diselaraskan dengan Lampiran A Panduan, `platform/skema/muatan_v1.0.json`, dan `broker/acl.conf`. Siap dibekukan bersama 5A pada `[ISI tanggal]`. |
+| 1.0-draf.1 | 2026-12-18 | `[5A]` (menunggu) / `5C` | Penyelarasan `{tenant}` sementara `uji`, endpoint broker Railway (`roundhouse.proxy.rlwy.net:43571`), dan alokasi `device_id` `g00-b02`/`g00-b03` sesuai [`panduan_integrasi_kelas_5a.md`](panduan_integrasi_kelas_5a.md). |
