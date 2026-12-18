@@ -12,6 +12,7 @@ dat/
 gbr/
 *.aux
 *.log
+*.sha256
 
 ota_bin/
 alat/firmware_uji_5c/secrets.h
