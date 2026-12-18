@@ -1,0 +1,17 @@
+.git
+.env
+broker/passwd
+broker/*.runtime.conf
+broker/data
+broker/*.log
+platform/target
+hasil
+ota_bin
+alat/firmware_uji_5c/build
+alat/firmware_uji_5c/out
+alat/firmware_uji_5c/secrets.h
+dok
+**/__pycache__
+*.log
+*.pdf
+*.sha256

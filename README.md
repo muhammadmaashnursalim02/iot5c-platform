@@ -65,6 +65,8 @@ C:\Python314\python.exe alat\uji_esp32_hw_ota.py
 C:\Python314\python.exe alat\uji_keamanan_laporan.py
 ```
 
+> **Deploy Online (Railway):** Panduan langkah demi langkah untuk menjalankan 4 layanan (`Postgres`, `mosquitto` + TCP Proxy, `ingestion`, `dasbor`) di Railway tersedia pada [`DEPLOY_RAILWAY.md`](DEPLOY_RAILWAY.md).
+
 ---
 
 ## 3. Daftar Versi Alat & Pustaka

@@ -1,0 +1,17 @@
+FROM rust:1-bookworm AS builder
+
+WORKDIR /app/platform
+COPY platform/ ./
+RUN cargo build --release --bin ingestion
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY --from=builder /app/platform/target/release/ingestion /usr/local/bin/ingestion
+COPY platform/skema/muatan_v1.0.json /app/platform/skema/muatan_v1.0.json
+
+ENV SKEMA_PATH=/app/platform/skema/muatan_v1.0.json
+CMD ["/usr/local/bin/ingestion"]

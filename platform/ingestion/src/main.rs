@@ -34,13 +34,64 @@ fn muat_skema() -> Skema {
     Skema::baku()
 }
 
+async fn hubung_db(db_url: &str) -> Result<sqlx::PgPool, sqlx::Error> {
+    let mut coba = 0u8;
+    loop {
+        match PgPoolOptions::new()
+            .max_connections(5)
+            .acquire_timeout(Duration::from_secs(10))
+            .connect(db_url)
+            .await
+        {
+            Ok(p) => return Ok(p),
+            Err(e) if coba < 14 => {
+                coba += 1;
+                eprintln!("DB belum siap (coba {coba}/15): {e}; ulang 2d");
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+async fn siapkan_skema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
+    if std::env::var("AUTO_MIGRATE").as_deref() == Ok("0") {
+        return Ok(());
+    }
+    let mut conn = pool.acquire().await?;
+    sqlx::query("SELECT pg_advisory_lock(505105)")
+        .execute(&mut *conn)
+        .await?;
+    let mut res: Result<(), sqlx::Error> = Ok(());
+    for (nama, sql) in [
+        ("skema.sql", include_str!("../../basisdata/skema.sql")),
+        ("002_state_ota.sql", include_str!("../../basisdata/migrasi/002_state_ota.sql")),
+        ("003_ota_durasi.sql", include_str!("../../basisdata/migrasi/003_ota_durasi.sql")),
+        (
+            "004_kontrak_ota_dan_riwayat.sql",
+            include_str!("../../basisdata/migrasi/004_kontrak_ota_dan_riwayat.sql"),
+        ),
+    ] {
+        if let Err(e) = sqlx::raw_sql(sql).execute(&mut *conn).await {
+            eprintln!("galat migrasi {nama}: {e}");
+            res = Err(e);
+            break;
+        }
+    }
+    let _ = sqlx::query("SELECT pg_advisory_unlock(505105)")
+        .execute(&mut *conn)
+        .await;
+    res
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
     let tenant = env("TENANT", "uji");
     let batas_hilang: i64 = env("BATAS_HILANG_DETIK", "90").parse().unwrap_or(90);
     let skema = muat_skema();
-    let pool = PgPoolOptions::new().max_connections(5).connect(&env("DATABASE_URL", "")).await?;
+    let pool = hubung_db(&env("DATABASE_URL", "")).await?;
+    siapkan_skema(&pool).await?;
 
     // Pengawas tenggat hilang kontak: perangkat online yang tak kirim kabar > BATAS_HILANG_DETIK ditandai offline_hilang
     let pool_pengawas = pool.clone();
@@ -64,7 +115,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let mut o = MqttOptions::new("ingestion-5c", env("MQTT_HOST", "127.0.0.1"), env("MQTT_PORT", "1884").parse()?);
-    o.set_keep_alive(Duration::from_secs(30)).set_clean_session(false);
+    o.set_keep_alive(Duration::from_secs(30))
+        .set_clean_session(false)
+        .set_max_packet_size(64 * 1024, 64 * 1024);
     if let Ok(u) = std::env::var("MQTT_USER") {
         if !u.is_empty() {
             o.set_credentials(u, env("MQTT_PASS", ""));
@@ -76,6 +129,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     eprintln!("ingestion: langganan {filt} (batas_hilang={batas_hilang}d)");
     loop {
         match loop_.poll().await {
+            Ok(Event::Incoming(Incoming::ConnAck(_))) => {
+                let c_sub = c.clone();
+                let filt_sub = filt.clone();
+                tokio::spawn(async move {
+                    let _ = c_sub.subscribe(&filt_sub, QoS::AtLeastOnce).await;
+                });
+            }
             Ok(Event::Incoming(Incoming::Publish(p))) => {
                 if let Err(e) = tangani(&pool, &skema, &p.topic, &p.payload, p.retain).await {
                     eprintln!("galat DB: {e}");

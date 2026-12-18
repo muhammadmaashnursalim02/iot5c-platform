@@ -105,6 +105,59 @@ async fn main() {
     }
 }
 
+async fn hubung_db(db_url: &str) -> Result<PgPool, String> {
+    let mut coba = 0u8;
+    loop {
+        match PgPoolOptions::new()
+            .max_connections(8)
+            .acquire_timeout(Duration::from_secs(10))
+            .connect(db_url)
+            .await
+        {
+            Ok(p) => return Ok(p),
+            Err(e) if coba < 14 => {
+                coba += 1;
+                eprintln!("dasbor: DB belum siap (coba {coba}/15): {e}; ulang 2d");
+                sleep(Duration::from_secs(2)).await;
+            }
+            Err(e) => return Err(format!("Koneksi PostgreSQL gagal: {e}")),
+        }
+    }
+}
+
+async fn siapkan_skema(pool: &PgPool) -> Result<(), String> {
+    if std::env::var("AUTO_MIGRATE").as_deref() == Ok("0") {
+        return Ok(());
+    }
+    let mut conn = pool
+        .acquire()
+        .await
+        .map_err(|e| format!("Gagal acquire koneksi migrasi: {e}"))?;
+    sqlx::query("SELECT pg_advisory_lock(505105)")
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| format!("Gagal advisory lock migrasi: {e}"))?;
+    let mut res: Result<(), String> = Ok(());
+    for (nama, sql) in [
+        ("skema.sql", include_str!("../../basisdata/skema.sql")),
+        ("002_state_ota.sql", include_str!("../../basisdata/migrasi/002_state_ota.sql")),
+        ("003_ota_durasi.sql", include_str!("../../basisdata/migrasi/003_ota_durasi.sql")),
+        (
+            "004_kontrak_ota_dan_riwayat.sql",
+            include_str!("../../basisdata/migrasi/004_kontrak_ota_dan_riwayat.sql"),
+        ),
+    ] {
+        if let Err(e) = sqlx::raw_sql(sql).execute(&mut *conn).await {
+            res = Err(format!("Gagal migrasi {nama}: {e}"));
+            break;
+        }
+    }
+    let _ = sqlx::query("SELECT pg_advisory_unlock(505105)")
+        .execute(&mut *conn)
+        .await;
+    res
+}
+
 async fn run() -> Result<(), String> {
     let _ = dotenvy::dotenv();
     let db_url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL wajib diisi di .env")?;
@@ -132,12 +185,8 @@ async fn run() -> Result<(), String> {
     std::fs::create_dir_all(&ota_dir).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&hasil_dir).map_err(|e| e.to_string())?;
 
-    let pool = PgPoolOptions::new()
-        .max_connections(8)
-        .acquire_timeout(Duration::from_secs(10))
-        .connect(&db_url)
-        .await
-        .map_err(|e| format!("Koneksi PostgreSQL gagal: {e}"))?;
+    let pool = hubung_db(&db_url).await?;
+    siapkan_skema(&pool).await?;
 
     let web_dir = std::env::var("DASBOR_WEB_DIR").unwrap_or_else(|_| "dasbor_web".into());
     let state = AppState {
@@ -162,6 +211,7 @@ async fn run() -> Result<(), String> {
     });
 
     let app = Router::new()
+        .route("/healthz", get(|| async { "ok" }))
         .route("/api/ringkasan", get(get_ringkasan))
         .route("/api/inferensi", get(get_inferensi))
         .route("/api/ota/registri", get(get_ota_registri))
@@ -172,10 +222,11 @@ async fn run() -> Result<(), String> {
         .fallback_service(ServeDir::new(&web_dir))
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+    let bind_host = std::env::var("DASBOR_BIND").unwrap_or_else(|_| "0.0.0.0".into());
+    let listener = tokio::net::TcpListener::bind((bind_host.as_str(), port))
         .await
-        .map_err(|e| format!("Gagal bind port {port}: {e}"))?;
-    println!("dasbor: http://127.0.0.1:{port} (web={web_dir})");
+        .map_err(|e| format!("Gagal bind {bind_host}:{port}: {e}"))?;
+    println!("dasbor: http://{bind_host}:{port} (web={web_dir})");
     axum::serve(listener, app).await.map_err(|e| e.to_string())
 }
 
@@ -772,7 +823,7 @@ async fn post_ota_kampanye(
             }
             sleep(Duration::from_millis(jeda_ms)).await;
         }
-        sleep(Duration::from_millis(200)).await;
+        sleep(Duration::from_millis(500)).await;
         let _ = client.disconnect().await;
     });
 
