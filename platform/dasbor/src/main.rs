@@ -524,7 +524,7 @@ async fn get_ota_registri(
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(json!({
-            "versi_server": "ota-ack-retry-v3",
+            "versi_server": "ota-ack-retry-v4",
             "firmware": firmware,
             "kampanye": kampanye
         })),
@@ -742,6 +742,55 @@ async fn tunggu_perangkat_online(
     perangkat_online(pool, dev).await
 }
 
+struct InfoOffer<'a> {
+    tenant: &'a str,
+    cid: &'a str,
+    ts_now: &'a str,
+    versi: &'a str,
+    fw_version_code: i32,
+    sha256: &'a str,
+    ukuran: i64,
+    ukuran_potongan: usize,
+    jumlah_potongan: i32,
+    min_fw_version_code: i32,
+    allow_downgrade: bool,
+    timeout_unduh_s: i32,
+    timeout_self_test_s: i32,
+    catatan: &'a str,
+    kampanye_id: i64,
+}
+
+async fn kirim_ota_offer(client: &AsyncClient, info: &InfoOffer<'_>, dev: &str) {
+    let manifes = json!({
+        "schema_version": "1.0",
+        "campaign_id": info.cid,
+        "device_id": dev,
+        "ts": info.ts_now,
+        "fw_version": info.versi,
+        "fw_version_code": info.fw_version_code,
+        "fw_sha256": info.sha256,
+        "fw_size_byte": info.ukuran,
+        "chunk_size_byte": info.ukuran_potongan,
+        "chunk_count": info.jumlah_potongan,
+        "chunk_encoding": "base64",
+        "min_fw_version_code": info.min_fw_version_code,
+        "allow_downgrade": info.allow_downgrade,
+        "timeout_unduh_s": info.timeout_unduh_s,
+        "timeout_self_test_s": info.timeout_self_test_s,
+        "catatan": info.catatan,
+    });
+    let topik_offer = format!("iot5/{}/{}/ota/offer", info.tenant, dev);
+    if let Err(e) = client
+        .publish(topik_offer, QoS::AtLeastOnce, false, manifes.to_string())
+        .await
+    {
+        eprintln!(
+            "dasbor-ota-{}: gagal terbit ota/offer ke {dev}: {e}",
+            info.kampanye_id
+        );
+    }
+}
+
 async fn kirim_satu_potongan(
     client: &AsyncClient,
     tenant: &str,
@@ -909,41 +958,39 @@ async fn post_ota_kampanye(
             }
         });
 
-        sleep(Duration::from_millis(250)).await;
+        sleep(Duration::from_millis(800)).await;
 
+        let deadline = Instant::now()
+            + Duration::from_secs((timeout_unduh_s as u64).saturating_sub(15).max(90));
         let ts_now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let offer_info = InfoOffer {
+            tenant: &st_bg.tenant,
+            cid: &cid_bg,
+            ts_now: &ts_now,
+            versi: &versi,
+            fw_version_code,
+            sha256: &sha256,
+            ukuran,
+            ukuran_potongan,
+            jumlah_potongan,
+            min_fw_version_code,
+            allow_downgrade,
+            timeout_unduh_s,
+            timeout_self_test_s,
+            catatan: &catatan,
+            kampanye_id,
+        };
         for dev in &devs_bg {
-            let manifes = json!({
-                "schema_version": "1.0",
-                "campaign_id": cid_bg,
-                "device_id": dev,
-                "ts": ts_now,
-                "fw_version": versi,
-                "fw_version_code": fw_version_code,
-                "fw_sha256": sha256,
-                "fw_size_byte": ukuran,
-                "chunk_size_byte": ukuran_potongan,
-                "chunk_count": jumlah_potongan,
-                "chunk_encoding": "base64",
-                "min_fw_version_code": min_fw_version_code,
-                "allow_downgrade": allow_downgrade,
-                "timeout_unduh_s": timeout_unduh_s,
-                "timeout_self_test_s": timeout_self_test_s,
-                "catatan": catatan,
-            });
-            let topik_offer = format!("iot5/{}/{}/ota/offer", st_bg.tenant, dev);
-            if let Err(e) = client
-                .publish(topik_offer, QoS::AtLeastOnce, false, manifes.to_string())
-                .await
-            {
-                eprintln!("dasbor-ota-{kampanye_id}: gagal terbit ota/offer ke {dev}: {e}");
+            if tunggu_siap_detik > 0 {
+                let _ = tunggu_perangkat_online(&st_bg.pool, dev, 15, deadline).await;
             }
+            kirim_ota_offer(&client, &offer_info, dev).await;
         }
 
         // Tunggu perangkat menyelesaikan hapus partisi Flash hingga melaporkan DOWNLOADING
         if tunggu_siap_detik > 0 {
             let maks_poll = tunggu_siap_detik * 2;
-            for _ in 0..maks_poll {
+            for step in 0..maks_poll {
                 sleep(Duration::from_millis(500)).await;
                 let st_map = ambil_status_ota(&st_bg.pool, kampanye_id).await;
                 if devs_bg.iter().all(|d| sudah_terminal(st_map.get(d))) {
@@ -960,14 +1007,33 @@ async fn post_ota_kampanye(
                     sleep(Duration::from_millis(1000)).await;
                     break;
                 }
+                if step > 0 && step % 10 == 0 {
+                    for dev in &devs_bg {
+                        if st_map.get(dev).map(|s| s.as_str()) == Some("OFFERED")
+                            && perangkat_online(&st_bg.pool, dev).await
+                        {
+                            eprintln!("dasbor-ota-{kampanye_id}: kirim ulang ota/offer ke {dev} (masih OFFERED)");
+                            kirim_ota_offer(&client, &offer_info, dev).await;
+                        }
+                    }
+                }
             }
         } else {
             sleep(Duration::from_millis(120)).await;
         }
 
         let mut st_map = ambil_status_ota(&st_bg.pool, kampanye_id).await;
-        let deadline = Instant::now()
-            + Duration::from_secs((timeout_unduh_s as u64).saturating_sub(15).max(90));
+        if tunggu_siap_detik > 0
+            && !devs_bg
+                .iter()
+                .any(|d| st_map.get(d).map(|s| s.as_str()) == Some("DOWNLOADING"))
+        {
+            eprintln!("dasbor-ota-{kampanye_id}: tidak ada perangkat DOWNLOADING, batalkan kirim chunk");
+            sleep(Duration::from_millis(500)).await;
+            let _ = client.disconnect().await;
+            selesai.store(true, Ordering::Relaxed);
+            return;
+        }
         if !devs_bg.iter().all(|d| sudah_lewat_unduh(st_map.get(d))) {
             let chunks: Vec<&[u8]> = bytes.chunks(ukuran_potongan).collect();
             for (idx, chunk) in chunks.iter().enumerate() {
