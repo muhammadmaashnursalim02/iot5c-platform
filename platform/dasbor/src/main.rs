@@ -19,7 +19,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::time::sleep;
+use tokio::time::{sleep, Instant};
 use tower_http::services::ServeDir;
 
 #[derive(Clone)]
@@ -524,7 +524,7 @@ async fn get_ota_registri(
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(json!({
-            "versi_server": "ota-ack-retry-v2",
+            "versi_server": "ota-ack-retry-v3",
             "firmware": firmware,
             "kampanye": kampanye
         })),
@@ -694,6 +694,54 @@ fn sudah_terminal(keadaan: Option<&String>) -> bool {
     )
 }
 
+fn sudah_lewat_unduh(keadaan: Option<&String>) -> bool {
+    matches!(
+        keadaan.map(|s| s.as_str()),
+        Some(
+            "VERIFYING"
+                | "READY_TO_BOOT"
+                | "REBOOTING"
+                | "SELF_TEST"
+                | "CONFIRMED"
+                | "FAILED"
+                | "ROLLED_BACK"
+        )
+    )
+}
+
+async fn perangkat_online(pool: &PgPool, dev: &str) -> bool {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT COALESCE(keadaan, '') = 'online' FROM perangkat WHERE device_id = $1",
+    )
+    .bind(dev)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(true)
+}
+
+async fn tunggu_perangkat_online(
+    pool: &PgPool,
+    dev: &str,
+    maks_detik: u64,
+    deadline: Instant,
+) -> bool {
+    if perangkat_online(pool, dev).await {
+        return true;
+    }
+    for _ in 0..maks_detik {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        sleep(Duration::from_secs(1)).await;
+        if perangkat_online(pool, dev).await {
+            return true;
+        }
+    }
+    perangkat_online(pool, dev).await
+}
+
 async fn kirim_satu_potongan(
     client: &AsyncClient,
     tenant: &str,
@@ -776,7 +824,7 @@ async fn post_ota_kampanye(
     let timeout_unduh_s = req.timeout_unduh_s.unwrap_or(300).clamp(30, 3600);
     let timeout_self_test_s = req.timeout_self_test_s.unwrap_or(120).clamp(10, 1800);
     let tunggu_siap_detik = req.tunggu_siap_detik.unwrap_or(25).min(60);
-    let kirim_ulang_maks = req.kirim_ulang_maks.unwrap_or(3).min(5);
+    let kirim_ulang_maks = req.kirim_ulang_maks.unwrap_or(12).min(25);
 
     let kampanye_id: i64 = sqlx::query_scalar(
         "INSERT INTO kampanye_ota(versi, ukuran_potongan, jumlah_potongan, allow_downgrade, min_fw_version_code, timeout_unduh_s, timeout_self_test_s) \
@@ -918,17 +966,54 @@ async fn post_ota_kampanye(
         }
 
         let mut st_map = ambil_status_ota(&st_bg.pool, kampanye_id).await;
-        if !devs_bg.iter().all(|d| sudah_terminal(st_map.get(d))) {
+        let deadline = Instant::now()
+            + Duration::from_secs((timeout_unduh_s as u64).saturating_sub(15).max(90));
+        if !devs_bg.iter().all(|d| sudah_lewat_unduh(st_map.get(d))) {
             let chunks: Vec<&[u8]> = bytes.chunks(ukuran_potongan).collect();
             for (idx, chunk) in chunks.iter().enumerate() {
-                if idx > 0 && idx % 50 == 0 {
-                    st_map = ambil_status_ota(&st_bg.pool, kampanye_id).await;
-                    if devs_bg.iter().all(|d| sudah_terminal(st_map.get(d))) {
+                if idx > 0 && idx % 16 == 0 {
+                    if Instant::now() >= deadline {
                         break;
                     }
+                    st_map = ambil_status_ota(&st_bg.pool, kampanye_id).await;
+                    if devs_bg.iter().all(|d| sudah_lewat_unduh(st_map.get(d))) {
+                        break;
+                    }
+                    let mut ada_online = false;
+                    for d in &devs_bg {
+                        if !sudah_lewat_unduh(st_map.get(d))
+                            && perangkat_online(&st_bg.pool, d).await
+                        {
+                            ada_online = true;
+                            break;
+                        }
+                    }
+                    if !ada_online {
+                        for _ in 0..25 {
+                            if Instant::now() >= deadline {
+                                break;
+                            }
+                            sleep(Duration::from_secs(1)).await;
+                            let mut ok = false;
+                            for d in &devs_bg {
+                                if !sudah_lewat_unduh(st_map.get(d))
+                                    && perangkat_online(&st_bg.pool, d).await
+                                {
+                                    ok = true;
+                                    break;
+                                }
+                            }
+                            if ok {
+                                break;
+                            }
+                        }
+                    }
+                }
+                if Instant::now() >= deadline {
+                    break;
                 }
                 for dev in &devs_bg {
-                    if !sudah_terminal(st_map.get(dev)) {
+                    if !sudah_lewat_unduh(st_map.get(dev)) {
                         kirim_satu_potongan(
                             &client,
                             &st_bg.tenant,
@@ -946,8 +1031,11 @@ async fn post_ota_kampanye(
             }
 
             if kirim_ulang_maks > 0 {
-                sleep(Duration::from_millis(2500)).await;
                 for ronde in 1..=kirim_ulang_maks {
+                    sleep(Duration::from_millis(4000)).await;
+                    if Instant::now() >= deadline {
+                        break;
+                    }
                     let st_now = ambil_status_ota(&st_bg.pool, kampanye_id).await;
                     let aktif: Vec<&String> = devs_bg
                         .iter()
@@ -958,6 +1046,10 @@ async fn post_ota_kampanye(
                     }
                     let mut ada_kirim = false;
                     for dev in aktif {
+                        if Instant::now() >= deadline {
+                            break;
+                        }
+                        let _ = tunggu_perangkat_online(&st_bg.pool, dev, 30, deadline).await;
                         let ack_rows = sqlx::query_scalar::<_, i32>(
                             "SELECT seq FROM ota_potongan_ack WHERE kampanye_id=$1 AND device_id=$2 AND diterima=true AND chunk_hash_cocok=true",
                         )
@@ -977,11 +1069,31 @@ async fn post_ota_kampanye(
                             continue;
                         }
                         ada_kirim = true;
+                        let jeda_ronde = if hilang.len() <= 50 {
+                            jeda_ms.max(150)
+                        } else {
+                            jeda_ms.max(80)
+                        };
                         eprintln!(
-                            "dasbor-ota-{kampanye_id}: kirim ulang {} potongan ke {dev} (ronde {ronde})",
+                            "dasbor-ota-{kampanye_id}: kirim ulang {} potongan ke {dev} (ronde {ronde}, jeda={jeda_ronde}ms)",
                             hilang.len()
                         );
-                        for idx in hilang {
+                        for (k, idx) in hilang.into_iter().enumerate() {
+                            if k > 0 && k % 16 == 0 {
+                                if Instant::now() >= deadline {
+                                    break;
+                                }
+                                let st_cek = ambil_status_ota(&st_bg.pool, kampanye_id).await;
+                                if st_cek.get(dev).map(|s| s.as_str()) != Some("DOWNLOADING") {
+                                    break;
+                                }
+                                if !perangkat_online(&st_bg.pool, dev).await {
+                                    let _ = tunggu_perangkat_online(&st_bg.pool, dev, 30, deadline).await;
+                                }
+                            }
+                            if Instant::now() >= deadline {
+                                break;
+                            }
                             kirim_satu_potongan(
                                 &client,
                                 &st_bg.tenant,
@@ -993,13 +1105,12 @@ async fn post_ota_kampanye(
                                 kampanye_id,
                             )
                             .await;
-                            sleep(Duration::from_millis(jeda_ms.max(60))).await;
+                            sleep(Duration::from_millis(jeda_ronde)).await;
                         }
                     }
-                    if !ada_kirim {
+                    if !ada_kirim || Instant::now() >= deadline {
                         break;
                     }
-                    sleep(Duration::from_millis(2500)).await;
                 }
             }
         }

@@ -52,6 +52,8 @@ password_file ${PASSWD_FILE}
 acl_file ${ACL_FILE}
 persistence true
 persistence_location /mosquitto/data/
+max_queued_messages 4096
+max_inflight_messages 40
 log_dest stdout
 log_type error
 log_type warning
