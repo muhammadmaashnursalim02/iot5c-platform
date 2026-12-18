@@ -524,7 +524,7 @@ async fn get_ota_registri(
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(json!({
-            "versi_server": "ota-ack-retry-v4",
+            "versi_server": "ota-ack-retry-v5",
             "firmware": firmware,
             "kampanye": kampanye
         })),
@@ -740,6 +740,45 @@ async fn tunggu_perangkat_online(
         }
     }
     perangkat_online(pool, dev).await
+}
+
+async fn tunggu_antrean_reda(
+    pool: &PgPool,
+    kampanye_id: i64,
+    dev: &str,
+    diam_detik: u64,
+    maks_detik: u64,
+    deadline: Instant,
+) {
+    let mulai = Instant::now();
+    let mut last_rx: i32 = -1;
+    let mut last_change = Instant::now();
+    loop {
+        if Instant::now() >= deadline || mulai.elapsed() >= Duration::from_secs(maks_detik) {
+            break;
+        }
+        let row = sqlx::query_as::<_, (String, i32)>(
+            "SELECT keadaan, potongan_diterima FROM ota_perangkat WHERE kampanye_id=$1 AND device_id=$2",
+        )
+        .bind(kampanye_id)
+        .bind(dev)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
+        match row {
+            Some((st, rx)) if st == "DOWNLOADING" => {
+                if rx > last_rx {
+                    last_rx = rx;
+                    last_change = Instant::now();
+                } else if last_change.elapsed() >= Duration::from_secs(diam_detik) {
+                    break;
+                }
+            }
+            _ => break,
+        }
+        sleep(Duration::from_secs(3)).await;
+    }
 }
 
 struct InfoOffer<'a> {
@@ -1098,7 +1137,7 @@ async fn post_ota_kampanye(
 
             if kirim_ulang_maks > 0 {
                 for ronde in 1..=kirim_ulang_maks {
-                    sleep(Duration::from_millis(4000)).await;
+                    sleep(Duration::from_millis(3000)).await;
                     if Instant::now() >= deadline {
                         break;
                     }
@@ -1114,6 +1153,11 @@ async fn post_ota_kampanye(
                     for dev in aktif {
                         if Instant::now() >= deadline {
                             break;
+                        }
+                        tunggu_antrean_reda(&st_bg.pool, kampanye_id, dev, 9, 90, deadline).await;
+                        let st_setelah = ambil_status_ota(&st_bg.pool, kampanye_id).await;
+                        if st_setelah.get(dev).map(|s| s.as_str()) != Some("DOWNLOADING") {
+                            continue;
                         }
                         let _ = tunggu_perangkat_online(&st_bg.pool, dev, 30, deadline).await;
                         let ack_rows = sqlx::query_scalar::<_, i32>(
