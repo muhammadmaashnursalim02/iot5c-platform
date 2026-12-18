@@ -7,11 +7,11 @@ Repositori implementasi **Kelas 5C** untuk tugas kolaboratif mata kuliah Teknolo
 ## 1. Identitas Kelompok & Pembagian Kerja Sebenarnya
 
 - **Kelas:** 5C
-- **Nomor Kelompok:** `[ISI NOMOR KELOMPOK]`
-- **Daftar Anggota & Kontribusi Aktual (Bagian 15.2 butir 1):**
-  - `[ISI NAMA ANGGOTA 1]` (`[ISI NIM]`) — `[ISI pembagian kerja aktual, mis. Broker Mosquitto, ACL, Skema & Migrasi PostgreSQL]`
-  - `[ISI NAMA ANGGOTA 2]` (`[ISI NIM]`) — `[ISI pembagian kerja aktual, mis. Layanan Ingestion Rust, Validasi Skema V1-V8, & Uji E2E]`
-  - `[ISI NAMA ANGGOTA 3]` (`[ISI NIM]`) — `[ISI pembagian kerja aktual, mis. Dasbor Axum D1-D6, Server OTA MQTT, Uji ESP32-S3, & Rantai Laporan Otomatis]`
+- **Nomor Kelompok:** Kelompok 7
+- **Daftar Anggota & Pembagian Peran (Bagian 15.2 butir 1):**
+  - Muhammad Ma'ash Nursalim (`[ISI NIM]`) — Fokus Teknis
+  - Muhammad Bintang Al Ghozali (`[ISI NIM]`) — Fokus Laporan
+  - Felix Reinaldy Togarma (`[ISI NIM]`) — Fokus Teori
 
 ---
 
@@ -113,7 +113,7 @@ Seluruh angka pada [`hasil/laporan_20261217.pdf`](hasil/laporan_20261217.pdf) da
 1. **Pembacaan larik sensor gas ADC eksternal nyata (`mode=live`):** papan fisik ESP32-S3 yang diuji berstatus polos, sehingga pembacaan baru mencakup sensor suhu internal chip serta inferensi TinyML acuan `replay`.
 2. **Uji hipotesis antarperangkat fisik (`T-STA-03`):** skrip `laporan_otomatis/tools/statistik.py` (Mann–Whitney U, Kruskal–Wallis, lag-1 autocorrelation, bootstrap CI 95%, Bonferroni) sudah siap, namun baru tersedia satu papan ESP32-S3 fisik sehingga syarat minimal dua perangkat dengan masing-masing >=3 sampel non-sintetis pada firmware identik belum terpenuhi.
 3. **Pembekuan kontrak M2 dan 6 sesi integrasi lintas kelas (`I1`–`I6`):** nilai `[ISI]` pada [`kontrak/kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) dan [`kontrak/kontrak_ota_v1.0.md`](kontrak/kontrak_ota_v1.0.md) menunggu koordinasi dengan pasangan Kelas 5A beserta penandatanganan `kontrak/berita_acara_integrasi_*.md`.
-4. **Identitas anggota & tanda tangan:** placeholder `[ISI ...]` pada README ini dan halaman Pernyataan Integritas [`dok/laporan.tex`](dok/laporan.tex) wajib dilengkapi anggota kelompok sebelum penyerahan arsip akhir.
+4. **NIM & tanda tangan:** placeholder `[ISI NIM]` dan tanda tangan pada README ini serta halaman Pernyataan Integritas [`dok/laporan.tex`](dok/laporan.tex) wajib dilengkapi sebelum penyerahan arsip akhir.
 
 ---
 
