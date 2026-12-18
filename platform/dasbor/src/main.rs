@@ -10,7 +10,15 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};
-use std::{collections::HashSet, path::PathBuf, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tokio::time::sleep;
 use tower_http::services::ServeDir;
 
@@ -58,6 +66,8 @@ struct KampanyeOtaReq {
     min_fw_version_code: Option<i32>,
     timeout_unduh_s: Option<i32>,
     timeout_self_test_s: Option<i32>,
+    tunggu_siap_detik: Option<u64>,
+    kirim_ulang_maks: Option<u8>,
 }
 
 type ApiErr = (StatusCode, Json<Value>);
@@ -513,7 +523,11 @@ async fn get_ota_registri(
 
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({ "firmware": firmware, "kampanye": kampanye })),
+        Json(json!({
+            "versi_server": "ota-ack-retry-v2",
+            "firmware": firmware,
+            "kampanye": kampanye
+        })),
     ))
 }
 
@@ -658,6 +672,60 @@ async fn ekspor_registri_csv(st: &AppState) -> Result<String, String> {
     Ok(csv)
 }
 
+async fn ambil_status_ota(pool: &PgPool, kampanye_id: i64) -> HashMap<String, String> {
+    let rows = sqlx::query("SELECT device_id, keadaan FROM ota_perangkat WHERE kampanye_id=$1")
+        .bind(kampanye_id)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+    let mut map = HashMap::new();
+    for r in rows {
+        if let (Ok(d), Ok(k)) = (r.try_get::<String, _>("device_id"), r.try_get::<String, _>("keadaan")) {
+            map.insert(d, k);
+        }
+    }
+    map
+}
+
+fn sudah_terminal(keadaan: Option<&String>) -> bool {
+    matches!(
+        keadaan.map(|s| s.as_str()),
+        Some("CONFIRMED" | "FAILED" | "ROLLED_BACK")
+    )
+}
+
+async fn kirim_satu_potongan(
+    client: &AsyncClient,
+    tenant: &str,
+    cid: &str,
+    dev: &str,
+    seq: usize,
+    total: i32,
+    chunk: &[u8],
+    kampanye_id: i64,
+) {
+    let mut h = Sha256::new();
+    h.update(chunk);
+    let c_sha = hex::encode(h.finalize());
+    let c_b64 = B64.encode(chunk);
+    let muatan = json!({
+        "schema_version": "1.0",
+        "campaign_id": cid,
+        "device_id": dev,
+        "seq": seq,
+        "total": total,
+        "data": c_b64,
+        "chunk_sha256": c_sha,
+    });
+    let topik_chunk = format!("iot5/{tenant}/{dev}/ota/chunk");
+    if let Err(e) = client
+        .publish(topik_chunk, QoS::AtLeastOnce, false, muatan.to_string())
+        .await
+    {
+        eprintln!("dasbor-ota-{kampanye_id}: gagal terbit chunk seq={seq} ke {dev}: {e}");
+    }
+}
+
 async fn post_ota_kampanye(
     State(st): State<AppState>,
     Json(req): Json<KampanyeOtaReq>,
@@ -707,6 +775,8 @@ async fn post_ota_kampanye(
     let min_fw_version_code = req.min_fw_version_code.unwrap_or(0).max(0);
     let timeout_unduh_s = req.timeout_unduh_s.unwrap_or(300).clamp(30, 3600);
     let timeout_self_test_s = req.timeout_self_test_s.unwrap_or(120).clamp(10, 1800);
+    let tunggu_siap_detik = req.tunggu_siap_detik.unwrap_or(25).min(60);
+    let kirim_ulang_maks = req.kirim_ulang_maks.unwrap_or(3).min(5);
 
     let kampanye_id: i64 = sqlx::query_scalar(
         "INSERT INTO kampanye_ota(versi, ukuran_potongan, jumlah_potongan, allow_downgrade, min_fw_version_code, timeout_unduh_s, timeout_self_test_s) \
@@ -765,14 +835,33 @@ async fn post_ota_kampanye(
             &st_bg.mqtt_host,
             st_bg.mqtt_port,
         );
-        opts.set_keep_alive(Duration::from_secs(20));
+        opts.set_keep_alive(Duration::from_secs(30))
+            .set_max_packet_size(64 * 1024, 64 * 1024)
+            .set_inflight(50);
         if !st_bg.mqtt_user.is_empty() {
             opts.set_credentials(&st_bg.mqtt_user, &st_bg.mqtt_pass);
         }
         let (client, mut eventloop) = AsyncClient::new(opts, 64);
+        let selesai = Arc::new(AtomicBool::new(false));
+        let selesai_ev = Arc::clone(&selesai);
         tokio::spawn(async move {
-            while eventloop.poll().await.is_ok() {}
+            let mut err_cnt = 0u8;
+            while !selesai_ev.load(Ordering::Relaxed) {
+                match eventloop.poll().await {
+                    Ok(_) => err_cnt = 0,
+                    Err(e) => {
+                        err_cnt += 1;
+                        eprintln!("dasbor-ota-{kampanye_id}: mqtt err ({err_cnt}/15): {e}");
+                        if err_cnt >= 15 {
+                            break;
+                        }
+                        sleep(Duration::from_millis(500)).await;
+                    }
+                }
+            }
         });
+
+        sleep(Duration::from_millis(250)).await;
 
         let ts_now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         for dev in &devs_bg {
@@ -795,36 +884,129 @@ async fn post_ota_kampanye(
                 "catatan": catatan,
             });
             let topik_offer = format!("iot5/{}/{}/ota/offer", st_bg.tenant, dev);
-            let _ = client
+            if let Err(e) = client
                 .publish(topik_offer, QoS::AtLeastOnce, false, manifes.to_string())
-                .await;
-        }
-        sleep(Duration::from_millis(120)).await;
-
-        for (idx, chunk) in bytes.chunks(ukuran_potongan).enumerate() {
-            let mut h = Sha256::new();
-            h.update(chunk);
-            let c_sha = hex::encode(h.finalize());
-            let c_b64 = B64.encode(chunk);
-            for dev in &devs_bg {
-                let muatan = json!({
-                    "schema_version": "1.0",
-                    "campaign_id": cid_bg,
-                    "device_id": dev,
-                    "seq": idx,
-                    "total": jumlah_potongan,
-                    "data": c_b64,
-                    "chunk_sha256": c_sha,
-                });
-                let topik_chunk = format!("iot5/{}/{}/ota/chunk", st_bg.tenant, dev);
-                let _ = client
-                    .publish(topik_chunk, QoS::AtLeastOnce, false, muatan.to_string())
-                    .await;
+                .await
+            {
+                eprintln!("dasbor-ota-{kampanye_id}: gagal terbit ota/offer ke {dev}: {e}");
             }
-            sleep(Duration::from_millis(jeda_ms)).await;
         }
-        sleep(Duration::from_millis(500)).await;
+
+        // Tunggu perangkat menyelesaikan hapus partisi Flash hingga melaporkan DOWNLOADING
+        if tunggu_siap_detik > 0 {
+            let maks_poll = tunggu_siap_detik * 2;
+            for _ in 0..maks_poll {
+                sleep(Duration::from_millis(500)).await;
+                let st_map = ambil_status_ota(&st_bg.pool, kampanye_id).await;
+                if devs_bg.iter().all(|d| sudah_terminal(st_map.get(d))) {
+                    eprintln!("dasbor-ota-{kampanye_id}: semua perangkat terminal sebelum kirim chunk");
+                    sleep(Duration::from_millis(500)).await;
+                    let _ = client.disconnect().await;
+                    selesai.store(true, Ordering::Relaxed);
+                    return;
+                }
+                if devs_bg
+                    .iter()
+                    .any(|d| st_map.get(d).map(|s| s.as_str()) == Some("DOWNLOADING"))
+                {
+                    sleep(Duration::from_millis(1000)).await;
+                    break;
+                }
+            }
+        } else {
+            sleep(Duration::from_millis(120)).await;
+        }
+
+        let mut st_map = ambil_status_ota(&st_bg.pool, kampanye_id).await;
+        if !devs_bg.iter().all(|d| sudah_terminal(st_map.get(d))) {
+            let chunks: Vec<&[u8]> = bytes.chunks(ukuran_potongan).collect();
+            for (idx, chunk) in chunks.iter().enumerate() {
+                if idx > 0 && idx % 50 == 0 {
+                    st_map = ambil_status_ota(&st_bg.pool, kampanye_id).await;
+                    if devs_bg.iter().all(|d| sudah_terminal(st_map.get(d))) {
+                        break;
+                    }
+                }
+                for dev in &devs_bg {
+                    if !sudah_terminal(st_map.get(dev)) {
+                        kirim_satu_potongan(
+                            &client,
+                            &st_bg.tenant,
+                            &cid_bg,
+                            dev,
+                            idx,
+                            jumlah_potongan,
+                            chunk,
+                            kampanye_id,
+                        )
+                        .await;
+                    }
+                }
+                sleep(Duration::from_millis(jeda_ms)).await;
+            }
+
+            if kirim_ulang_maks > 0 {
+                sleep(Duration::from_millis(2500)).await;
+                for ronde in 1..=kirim_ulang_maks {
+                    let st_now = ambil_status_ota(&st_bg.pool, kampanye_id).await;
+                    let aktif: Vec<&String> = devs_bg
+                        .iter()
+                        .filter(|d| st_now.get(*d).map(|s| s.as_str()) == Some("DOWNLOADING"))
+                        .collect();
+                    if aktif.is_empty() {
+                        break;
+                    }
+                    let mut ada_kirim = false;
+                    for dev in aktif {
+                        let ack_rows = sqlx::query_scalar::<_, i32>(
+                            "SELECT seq FROM ota_potongan_ack WHERE kampanye_id=$1 AND device_id=$2 AND diterima=true AND chunk_hash_cocok=true",
+                        )
+                        .bind(kampanye_id)
+                        .bind(dev)
+                        .fetch_all(&st_bg.pool)
+                        .await
+                        .unwrap_or_default();
+                        let acked: HashSet<i32> = ack_rows.into_iter().collect();
+                        if ronde > 1 && acked.is_empty() {
+                            continue;
+                        }
+                        let hilang: Vec<usize> = (0..chunks.len())
+                            .filter(|idx| !acked.contains(&(*idx as i32)))
+                            .collect();
+                        if hilang.is_empty() {
+                            continue;
+                        }
+                        ada_kirim = true;
+                        eprintln!(
+                            "dasbor-ota-{kampanye_id}: kirim ulang {} potongan ke {dev} (ronde {ronde})",
+                            hilang.len()
+                        );
+                        for idx in hilang {
+                            kirim_satu_potongan(
+                                &client,
+                                &st_bg.tenant,
+                                &cid_bg,
+                                dev,
+                                idx,
+                                jumlah_potongan,
+                                chunks[idx],
+                                kampanye_id,
+                            )
+                            .await;
+                            sleep(Duration::from_millis(jeda_ms.max(60))).await;
+                        }
+                    }
+                    if !ada_kirim {
+                        break;
+                    }
+                    sleep(Duration::from_millis(2500)).await;
+                }
+            }
+        }
+
+        sleep(Duration::from_millis(800)).await;
         let _ = client.disconnect().await;
+        selesai.store(true, Ordering::Relaxed);
     });
 
     Ok(Json(json!({
