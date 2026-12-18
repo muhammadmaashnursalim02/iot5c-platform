@@ -8,361 +8,657 @@
 </head>
 <body>
   <div class="app-shell">
+    <!-- SIDEBAR -->
     <aside class="sidebar">
-      <div class="brand">
-        <p class="eyebrow">TEKNOLOGI IoT — KELAS 5C</p>
-        <h1>Platform Cloud</h1>
-        <p class="muted" style="font-size:12px;">PostgreSQL 16 + Mosquitto ACL + Rust</p>
+      <div class="brand-card">
+        <img class="brand-logo" src="assets/logo-iot5c.png" alt="Logo Platform IoT 5C">
+        <div class="brand-meta">
+          <h1>Platform IoT 5C</h1>
+          <p>Kelas 5C · Kel. 7</p>
+        </div>
+        <span class="brand-chev" aria-hidden="true">↕</span>
       </div>
+
       <nav class="sidebar-nav" role="tablist" aria-label="Menu Dasbor">
-        <button id="tabMonitor" role="tab" aria-selected="true" aria-controls="panelMonitor">
-          <span class="nav-inner">D1–D3 Armada &amp; Inferensi</span>
-          <span class="nav-code">01</span>
+        <button type="button" id="tabMonitor" class="nav-item" role="tab" aria-selected="true" aria-controls="panelMonitor" data-section="D1 D2 D3">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.5"/>
+            <rect x="9" y="2" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.5"/>
+            <rect x="2" y="9" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.5"/>
+            <rect x="9" y="9" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.5"/>
+          </svg>
+          <span class="nav-label">Armada &amp; Inferensi</span>
         </button>
-        <button id="tabKesehatan" role="tab" aria-selected="false" aria-controls="panelKesehatan" tabindex="-1">
-          <span class="nav-inner">D5–D6 Penerimaan &amp; Alarm</span>
-          <span class="nav-code">02</span>
+
+        <button type="button" id="tabKesehatan" class="nav-item" role="tab" aria-selected="false" aria-controls="panelKesehatan" tabindex="-1" data-section="D5 D6">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M1.5 8.5H4.5L6.5 3.5L9.5 12.5L11.5 8.5H14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="nav-label">Penerimaan &amp; Alarm</span>
         </button>
-        <button id="tabOta" role="tab" aria-selected="false" aria-controls="panelOta" tabindex="-1">
-          <span class="nav-inner">D4 Kampanye &amp; Server OTA</span>
-          <span class="nav-code">03</span>
+
+        <button type="button" id="tabOta" class="nav-item" role="tab" aria-selected="false" aria-controls="panelOta" tabindex="-1" data-section="D4">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 12.5V3M4 6.5L8 2.5L12 6.5M2.5 13.5H13.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="nav-label">Kampanye OTA</span>
+        </button>
+
+        <div class="nav-divider" role="separator"></div>
+        <div class="nav-section-title">INFRASTRUKTUR</div>
+
+        <button type="button" id="navInfraBroker" class="nav-item nav-static">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <ellipse cx="8" cy="4" rx="5" ry="2" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M3 4V11.5C3 12.6 5.2 13.5 8 13.5C10.8 13.5 13 12.6 13 11.5V4M3 7.8C3 8.9 5.2 9.8 8 9.8C10.8 9.8 13 8.9 13 7.8" stroke="currentColor" stroke-width="1.4"/>
+          </svg>
+          <span class="nav-label">Broker &amp; Basis Data</span>
+        </button>
+
+        <button type="button" id="navInfraKontrak" class="nav-item nav-static">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3.5 2H9.5L12.5 5V14H3.5V2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            <path d="M5.5 8H10.5M5.5 11H10.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <span class="nav-label">Kontrak &amp; Laporan</span>
         </button>
       </nav>
-      <div style="margin-top:auto; padding-top:16px; border-top:1px solid var(--line); font-size:11px; color:var(--muted);">
-        <div>Catatan Integritas:</div>
-        <div>Angka laporan resmi berasal dari kueri basis data &amp; <code>stat.json</code>, bukan tangkapan dasbor.</div>
+
+      <div class="integrity-card">
+        <div class="integrity-head">
+          <span class="integrity-icon-box" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" width="13" height="13">
+              <path d="M8 1.5L13.5 3.8V7.8C13.5 11.2 11 13.5 8 14.5C5 13.5 2.5 11.2 2.5 7.8V3.8L8 1.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <strong>Catatan Integritas</strong>
+        </div>
+        <p class="integrity-body">
+          Angka laporan resmi berasal dari basis data dan berkas stat, bukan tangkapan layar.
+        </p>
+        <button type="button" id="btnRefresh" class="btn-dark-pill">Muat Ulang Data</button>
       </div>
     </aside>
 
+    <!-- WORKSPACE -->
     <div class="workspace">
       <header class="topbar">
-        <div>
-          <p class="eyebrow">PEMANTAUAN OPERASIONAL</p>
-          <h2>Dasbor Platform IoT 5C (D1–D6)</h2>
-        </div>
-        <div class="topbar-actions" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
-            <input type="checkbox" id="chkSynthetic" checked>
-            Sertakan data uji (<code>synthetic=true</code>)
+        <div class="topbar-left">
+          <label class="search-box" aria-label="Pencarian cepat">
+            <svg class="search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M10.8 10.8L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <input type="search" id="inpCari" placeholder="Cari perangkat, model, atau aktivitas..." autocomplete="off">
           </label>
-          <span id="statusKoneksi" class="badge-state st-online">Terhubung ke API</span>
-          <span id="waktuServer" class="sys-clock">--:--:--</span>
-          <button type="button" id="btnRefresh" class="ghost-xs">Muat Ulang</button>
-          <button type="button" id="btnTema" class="ghost-xs">Tema</button>
+
+          <label class="synthetic-pill" title="Sertakan data uji (synthetic=true)">
+            <input type="checkbox" id="chkSynthetic" checked>
+            <span class="chk-visual" aria-hidden="true">
+              <svg viewBox="0 0 12 10" fill="none" width="10" height="8">
+                <path d="M1.5 5L4.5 8L10.5 1.5" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <span>Tampilkan data simulasi</span>
+          </label>
+        </div>
+
+        <div class="topbar-right">
+          <span id="statusKoneksi" class="status-pill st-online">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="statusKoneksiText">PostgreSQL Terhubung</span>
+          </span>
+          <span id="waktuServer" class="clock-pill">--:--:--</span>
+          <button type="button" id="btnTema" class="icon-btn" title="Ganti tema terang / gelap" aria-label="Ganti tema">
+            <svg viewBox="0 0 16 16" fill="none" width="15" height="15" aria-hidden="true">
+              <path d="M8.5 2A6 6 0 1 0 14 9.8A4.6 4.6 0 0 1 8.5 2Z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button type="button" id="btnBell" class="icon-btn" title="Lihat alarm &amp; aktivitas" aria-label="Notifikasi alarm">
+            <svg viewBox="0 0 16 16" fill="none" width="15" height="15" aria-hidden="true">
+              <path d="M8 2C5.5 2 4 3.8 4 6.5V9.8L2.5 11.8H13.5L12 9.8V6.5C12 3.8 10.5 2 8 2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+              <path d="M6.4 12.2A1.6 1.6 0 0 0 9.6 12.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <span id="bellDot" class="bell-dot" hidden></span>
+          </button>
+          <div class="user-pill" title="Kelompok 7 · Kelas 5C">
+            <img class="user-avatar" src="assets/avatar-kel7.png" alt="Avatar Kelompok 7">
+            <span class="user-name">Kel. 7</span>
+            <span class="user-chev" aria-hidden="true">▾</span>
+          </div>
         </div>
       </header>
 
-      <main id="main" style="padding:18px;">
-        <!-- KPI Ringkas (D5 & D1) -->
-        <div class="kpi-strip">
-          <div class="kpi-card">
-            <div class="kpi-label">Perangkat Daring (D1)</div>
-            <div class="kpi-val" id="kpiOnline">0 / 0</div>
-            <div class="kpi-sub" id="kpiOfflineDetail">0 pemberitahuan, 0 hilang kontak</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Pesan Diterima (D5)</div>
-            <div class="kpi-val" id="kpiDiterima">0</div>
-            <div class="kpi-sub" id="kpiLajuTerima">0/jam (jam ini) · 0/jam rata-rata 24j</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Ditolak / Surat Mati (D5)</div>
-            <div class="kpi-val" id="kpiDitolak">0</div>
-            <div class="kpi-sub" id="kpiRasioTolak">0.0% rasio tolak (jam ini)</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Duplikat Dibuang (D5)</div>
-            <div class="kpi-val" id="kpiDuplikat">0</div>
-            <div class="kpi-sub" id="kpiLajuDuplikat">0/jam (jam ini) · 0/jam rata-rata 24j</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Alarm Aktif (D6)</div>
-            <div class="kpi-val" id="kpiAlarm">0</div>
-            <div class="kpi-sub" id="kpiMandek">0 OTA mandek</div>
-          </div>
-        </div>
-
+      <main id="main" class="main-area">
         <!-- TAB 01: D1, D2, D3 -->
-        <section id="panelMonitor" role="tabpanel" aria-labelledby="tabMonitor">
-          <section class="panel" style="margin-bottom:16px;">
-            <div class="section-heading">
-              <div>
-                <p class="eyebrow">D1 &amp; D2 — STATUS ARMADA &amp; VERSI FIRMWARE</p>
-                <h3>Daftar Perangkat Terdaftar (3 Keadaan Wajib &amp; Firmware dari Telemetri)</h3>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Device ID</th>
-                    <th>Keadaan (D1)</th>
-                    <th>Alasan State</th>
-                    <th>Firmware Telemetri (D2)</th>
-                    <th>Slot Aktif</th>
-                    <th>Terakhir Terlihat</th>
-                    <th>Tenant</th>
-                  </tr>
-                </thead>
-                <tbody id="tbodyPerangkat">
-                  <tr><td colspan="7">Memuat data perangkat...</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
+        <section id="panelMonitor" class="bento-grid" role="tabpanel" aria-labelledby="tabMonitor" data-section="D1 D2 D3">
+          <div class="center-col">
+            <!-- 3 KPI CARDS -->
+            <div class="kpi-row-3">
+              <article class="card kpi-card" data-section="D1">
+                <div class="kpi-top-row">
+                  <span class="kpi-icon-tile" aria-hidden="true">
+                    <svg viewBox="0 0 16 16" fill="none" width="15" height="15">
+                      <rect x="4" y="4" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
+                      <path d="M6.5 1.5V4M9.5 1.5V4M6.5 12V14.5M9.5 12V14.5M1.5 6.5H4M1.5 9.5H4M12 6.5H14.5M12 9.5H14.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+                    </svg>
+                  </span>
+                  <span id="kpiOnlinePct" class="pill pill-green">0% Aktif</span>
+                </div>
+                <div class="kpi-label">Perangkat Daring</div>
+                <div id="kpiOnline" class="kpi-big">0 / 0</div>
+                <div id="kpiOfflineDetail" class="kpi-sub">0 pemberitahuan · 0 hilang kontak</div>
+              </article>
 
-          <section class="panel">
-            <div class="section-heading" style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
-              <div>
-                <p class="eyebrow">D3 — DERET WAKTU INFERENSI</p>
-                <h3>Hasil Inferensi Terakhir per Perangkat</h3>
-              </div>
-              <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                <label style="font-size:12px;">Perangkat
-                  <select id="filterDevInf">
-                    <option value="">Semua Perangkat</option>
-                  </select>
-                </label>
-                <label style="font-size:12px;">Rentang Waktu
-                  <select id="filterRentang">
-                    <option value="15m">15 Menit Terakhir</option>
-                    <option value="1h">1 Jam Terakhir</option>
-                    <option value="24h">24 Jam Terakhir</option>
-                    <option value="all" selected>Semua Waktu</option>
-                  </select>
-                </label>
-              </div>
-            </div>
+              <article class="card kpi-card" data-section="D5">
+                <div class="kpi-card-title">Pesan Diterima</div>
+                <div class="kpi-dots-list">
+                  <div class="kpi-dot-line"><span class="dot dot-indigo"></span><span id="kpiTerimaJam">Jam ini : 0 / jam</span></div>
+                  <div class="kpi-dot-line"><span class="dot dot-muted"></span><span id="kpiTerimaAvg">Rerata 24 jam : 0 / jam</span></div>
+                </div>
+                <div class="kpi-stat-split">
+                  <span id="kpiDiterima" class="kpi-med">0</span>
+                  <span id="kpiTerimaPct" class="kpi-pct">100%</span>
+                </div>
+                <div class="prog-track prog-indigo">
+                  <div id="barTerima" class="prog-fill fill-indigo" style="width:0%"></div>
+                </div>
+              </article>
 
-            <div style="margin:12px 0;">
-              <svg id="svgInferensi" viewBox="0 0 900 220" style="width:100%; height:220px; background:var(--bg); border:1px solid var(--line); border-radius:6px;"></svg>
-              <p class="footnote" id="captionInferensi">Menunggu data inferensi...</p>
+              <article class="card kpi-card" data-section="D5">
+                <div class="kpi-card-title">Ditolak &amp; Duplikat</div>
+                <div class="kpi-dots-list">
+                  <div class="kpi-dot-line"><span class="dot dot-sky"></span><span id="kpiDitolakSub">Surat mati ditolak : 0 pesan</span></div>
+                  <div class="kpi-dot-line"><span class="dot dot-muted"></span><span id="kpiDuplikatSub">Duplikat dibuang : 0 pesan</span></div>
+                </div>
+                <div class="kpi-stat-split">
+                  <span id="kpiRasioTolak" class="kpi-med">0.0% tolak</span>
+                  <span id="kpiAnomaliPct" class="kpi-pct">0.0%</span>
+                </div>
+                <div class="prog-track prog-sky">
+                  <div id="barAnomali" class="prog-fill fill-sky" style="width:0%"></div>
+                </div>
+              </article>
             </div>
 
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Waktu Terima</th>
-                    <th>Device ID</th>
-                    <th>Model</th>
-                    <th>Label</th>
-                    <th>Skor / Nilai</th>
-                    <th>Latensi (<span style="text-transform:none">µs</span>)</th>
-                    <th>FW</th>
-                    <th>Mode / Tanda</th>
-                  </tr>
-                </thead>
-                <tbody id="tbodyInferensi">
-                  <tr><td colspan="8">Memuat riwayat inferensi...</td></tr>
-                </tbody>
-              </table>
+            <!-- MIDDLE ROW: TREN INFERENSI + DAFTAR PERANGKAT -->
+            <div class="mid-row-split">
+              <section class="card chart-card" data-section="D3">
+                <div class="card-head">
+                  <h3>Tren Inferensi</h3>
+                  <div class="head-controls">
+                    <select id="filterDevInf" class="pill-select" aria-label="Filter perangkat inferensi">
+                      <option value="">Semua Unit</option>
+                    </select>
+                    <select id="filterRentang" class="pill-select" aria-label="Filter rentang waktu">
+                      <option value="15m">15 Menit</option>
+                      <option value="1h">1 Jam</option>
+                      <option value="24h">24 Jam</option>
+                      <option value="all" selected>Semua</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="chart-summary-row">
+                  <span id="infHeadlineVal" class="chart-headline">0.00</span>
+                  <span id="infPointBadge" class="pill pill-green">▲ 0 titik</span>
+                  <span id="infMaxLatNote" class="chart-sub-note">maks latensi 0 µs</span>
+                </div>
+
+                <div class="svg-wrap">
+                  <svg id="svgInferensi" viewBox="0 0 560 176" preserveAspectRatio="none"></svg>
+                </div>
+
+                <div class="chart-footer">
+                  <div class="chart-legend">
+                    <span><i class="dot dot-indigo"></i><span id="legendUtamaText">Skor Maks (0..1)</span></span>
+                    <span><i class="dot dot-emerald"></i><span>Latensi Inferensi (µs)</span></span>
+                  </div>
+                  <p id="captionInferensi" class="footnote">Menunggu data inferensi...</p>
+                </div>
+              </section>
+
+              <section class="card fleet-card" data-section="D1 D2">
+                <div class="card-head">
+                  <h3>Daftar Perangkat</h3>
+                  <span id="badgeUnitCount" class="pill pill-neutral">0 Unit</span>
+                </div>
+                <div id="listPerangkat" class="fleet-list">
+                  <div class="empty-inline">Memuat daftar perangkat...</div>
+                </div>
+              </section>
             </div>
-          </section>
+
+            <!-- BOTTOM TABLE: RIWAYAT INFERENSI TERBARU -->
+            <section class="card table-card" data-section="D3">
+              <div class="card-head">
+                <h3>Riwayat Inferensi Terbaru</h3>
+                <div class="head-controls">
+                  <span id="badgeModelInf" class="chip-soft">TinyML ESP32 v1</span>
+                  <span id="badgeDateInf" class="chip-outline">Semua Waktu</span>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="bento-table">
+                  <thead>
+                    <tr>
+                      <th>Waktu Terima</th>
+                      <th>Perangkat</th>
+                      <th>Label</th>
+                      <th>Skor Teratas</th>
+                      <th>Latensi</th>
+                      <th>FW / Mode</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyInferensi">
+                    <tr><td colspan="6">Memuat riwayat inferensi...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- RIGHT RAIL (TAB 01) -->
+          <aside class="right-rail">
+            <section class="card rail-summary-card">
+              <div class="card-head">
+                <h3>Ringkasan Platform</h3>
+                <button type="button" id="btnGoOtaTop" class="btn-outline-xs">+ Kampanye</button>
+              </div>
+              <div class="rail-stat-row">
+                <span id="railOnlineBig" class="rail-big">0 / 0</span>
+                <span class="rail-big-sub">perangkat aktif</span>
+              </div>
+              <div id="railSummaryChip" class="rail-chip">0 OTA tertahan · 0 alarm aktif</div>
+
+              <!-- Signature Dark Receipt Slot + White Telemetry Slip -->
+              <div class="receipt-wrap">
+                <div class="receipt-slot" aria-hidden="true">
+                  <div class="receipt-slot-recess"></div>
+                </div>
+                <div class="telemetry-slip">
+                  <div class="slip-head">
+                    <div class="slip-brand">
+                      <img src="assets/badge-gateway.png" alt="Gateway IoT">
+                      <strong>Platform IoT 5C</strong>
+                    </div>
+                    <span class="pill pill-green pill-xs">LIVE</span>
+                  </div>
+                  <div class="slip-kv-list">
+                    <div class="slip-kv"><span>Broker MQTT</span><strong>Mosquitto ACL</strong></div>
+                    <div class="slip-kv"><span>Basis Data</span><strong>PostgreSQL 16</strong></div>
+                    <div class="slip-kv"><span>Firmware Aktif</span><strong id="slipActiveFw">-</strong></div>
+                  </div>
+                  <div class="slip-div"></div>
+                  <div id="railOtaList" class="slip-ota-list">
+                    <div class="empty-inline">Belum ada riwayat OTA.</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="rail-actions">
+                <button type="button" id="btnKelolaOta" class="btn-outline-md">Kelola OTA</button>
+                <button type="button" id="btnEksporJson" class="btn-dark-md">Ekspor JSON</button>
+              </div>
+            </section>
+
+            <section class="card rail-events-card" data-section="D6">
+              <div class="card-head">
+                <h3>Aktivitas &amp; Peringatan</h3>
+                <button type="button" id="btnLihatSemuaEvent" class="btn-outline-xs">Lihat Semua</button>
+              </div>
+              <div id="railEventList" class="event-list">
+                <div class="empty-inline">Belum ada kejadian terbaru.</div>
+              </div>
+            </section>
+          </aside>
         </section>
 
         <!-- TAB 02: D5 & D6 -->
-        <section id="panelKesehatan" role="tabpanel" aria-labelledby="tabKesehatan" hidden>
-          <div class="grid-2col">
-            <section class="panel">
-              <div class="section-heading">
-                <p class="eyebrow">D5 — KESEHATAN PENERIMAAN</p>
-                <h3>Penghitung per Perangkat</h3>
-              </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Device ID</th>
-                      <th>Diterima</th>
-                      <th>Ditolak</th>
-                      <th>Duplikat</th>
-                      <th>Pembaruan Terakhir</th>
-                    </tr>
-                  </thead>
-                  <tbody id="tbodyPenghitung">
-                    <tr><td colspan="5">Memuat penghitung...</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
+        <section id="panelKesehatan" class="bento-grid" role="tabpanel" aria-labelledby="tabKesehatan" data-section="D5 D6" hidden>
+          <div class="center-col">
+            <!-- 3 KPI CARDS -->
+            <div class="kpi-row-3">
+              <article class="card kpi-card">
+                <div class="kpi-head-inline">
+                  <span class="kpi-card-title">Total Pesan Diterima</span>
+                  <span id="kpiS2TerimaValidPill" class="pill pill-green">100% Valid</span>
+                </div>
+                <div class="kpi-dot-line"><span id="kpiS2TerimaJam">Jam ini : 0 / jam</span></div>
+                <div class="kpi-stat-split">
+                  <span id="kpiS2Diterima" class="kpi-big-num">0</span>
+                  <span id="kpiS2TerimaAvg" class="kpi-pct-muted">0/j avg</span>
+                </div>
+                <div class="prog-track prog-indigo">
+                  <div id="barS2Terima" class="prog-fill fill-indigo" style="width:100%"></div>
+                </div>
+              </article>
 
-            <section class="panel">
-              <div class="section-heading">
-                <p class="eyebrow">D5 — LAJU PENERIMAAN</p>
-                <h3>Laju per jam (24 jam terakhir)</h3>
-              </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Jam</th>
-                      <th>Diterima</th>
-                      <th>Ditolak</th>
-                      <th>Duplikat</th>
-                      <th>% Tolak</th>
-                    </tr>
-                  </thead>
-                  <tbody id="tbodyLaju">
-                    <tr><td colspan="5">Memuat laju per jam...</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
+              <article class="card kpi-card">
+                <div class="kpi-card-title">Pesan Ditolak</div>
+                <div class="kpi-dots-list">
+                  <div class="kpi-dot-line"><span class="dot dot-red"></span><span id="kpiS2DitolakSub1">Surat mati tercatat : 0</span></div>
+                  <div class="kpi-dot-line"><span class="dot dot-muted"></span><span id="kpiS2DitolakSub2">Validasi skema otomatis</span></div>
+                </div>
+                <div class="kpi-stat-split">
+                  <span id="kpiS2Ditolak" class="kpi-med">0 pesan</span>
+                  <span id="kpiS2DitolakPct" class="kpi-pct-red">0.0% total</span>
+                </div>
+                <div class="prog-track prog-red">
+                  <div id="barS2Ditolak" class="prog-fill fill-red" style="width:0%"></div>
+                </div>
+              </article>
 
-            <section class="panel">
-              <div class="section-heading">
-                <p class="eyebrow">D6 — ALARM AKTIF</p>
-                <h3>Daftar Alarm Aktif</h3>
+              <article class="card kpi-card">
+                <div class="kpi-card-title">Duplikat Terfilter</div>
+                <div class="kpi-dots-list">
+                  <div class="kpi-dot-line"><span class="dot dot-sky"></span><span id="kpiS2DuplikatSub1">Jam ini : 0 duplikat</span></div>
+                  <div class="kpi-dot-line"><span class="dot dot-muted"></span><span id="kpiS2DuplikatSub2">Rerata 24 jam : 0 / jam</span></div>
+                </div>
+                <div class="kpi-stat-split">
+                  <span id="kpiS2Duplikat" class="kpi-med">0 pesan</span>
+                  <span id="kpiS2DuplikatPct" class="kpi-pct">0.0% total</span>
+                </div>
+                <div class="prog-track prog-sky">
+                  <div id="barS2Duplikat" class="prog-fill fill-sky" style="width:0%"></div>
+                </div>
+              </article>
+            </div>
+
+            <!-- MIDDLE 2-COL GRID -->
+            <div class="mid-row-equal">
+              <section class="card">
+                <div class="card-head">
+                  <h3>Statistik per Perangkat</h3>
+                  <span id="badgeStatUnit" class="pill pill-neutral">0 Unit</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="bento-table compact-table">
+                    <thead>
+                      <tr>
+                        <th>Perangkat</th>
+                        <th class="num">Terima</th>
+                        <th class="num">Tolak</th>
+                        <th class="num">Duplikat</th>
+                        <th class="num">Update</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbodyPenghitung">
+                      <tr><td colspan="5">Memuat penghitung...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card-head">
+                  <h3>Laju Pesan 24 Jam</h3>
+                  <span class="pill pill-neutral">24j Terakhir</span>
+                </div>
+                <div class="chart-summary-row">
+                  <span id="lajuPeakVal" class="kpi-med">0 / jam</span>
+                  <span id="lajuPeakBadge" class="pill pill-green">0.0% tolak</span>
+                </div>
+                <div id="barsLaju24j" class="spark-bars" aria-label="Grafik laju penerimaan 24 jam"></div>
+                <div class="table-wrap">
+                  <table class="bento-table compact-table">
+                    <thead>
+                      <tr>
+                        <th>Jam</th>
+                        <th class="num">Diterima</th>
+                        <th class="num">Ditolak</th>
+                        <th class="num">Duplikat</th>
+                        <th class="num">% Tolak</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbodyLaju">
+                      <tr><td colspan="5">Memuat laju per jam...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+
+            <!-- BOTTOM TABLE: SURAT MATI -->
+            <section class="card table-card">
+              <div class="card-head">
+                <div class="head-title-group">
+                  <h3>Daftar Pesan Ditolak</h3>
+                  <span id="badgeSuratMatiTotal" class="pill pill-red">0 Total</span>
+                </div>
+                <select id="filterAlasanSm" class="pill-select" aria-label="Filter alasan penolakan">
+                  <option value="">Semua Alasan</option>
+                </select>
               </div>
               <div class="table-wrap">
-                <table class="data-table">
+                <table class="bento-table">
                   <thead>
                     <tr>
+                      <th>ID</th>
                       <th>Waktu</th>
-                      <th>Device ID</th>
-                      <th>Tingkat</th>
-                      <th>Jenis</th>
-                      <th>Keterangan</th>
+                      <th>Topik MQTT</th>
+                      <th>Alasan Penolakan</th>
+                      <th>Skema</th>
+                      <th>Cuplikan Muatan</th>
                     </tr>
                   </thead>
-                  <tbody id="tbodyAlarmAktif">
-                    <tr><td colspan="5">Memuat alarm aktif...</td></tr>
+                  <tbody id="tbodySuratMati">
+                    <tr><td colspan="6">Memuat surat mati...</td></tr>
                   </tbody>
                 </table>
               </div>
-              <p class="footnote" id="catatanAlarmAktif">Alarm aktif = tingkat peringatan/kritis dalam 30 menit terakhir (ALARM_AKTIF_MENIT).</p>
-            </section>
-
-            <section class="panel">
-              <div class="section-heading">
-                <p class="eyebrow">D6 — RIWAYAT ALARM &amp; KEJADIAN</p>
-                <h3>Riwayat Kejadian Terbaru</h3>
-              </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Waktu</th>
-                      <th>Device ID</th>
-                      <th>Tingkat</th>
-                      <th>Jenis</th>
-                      <th>Keterangan</th>
-                    </tr>
-                  </thead>
-                  <tbody id="tbodyAlarm">
-                    <tr><td colspan="5">Memuat alarm...</td></tr>
-                  </tbody>
-                </table>
-              </div>
+              <p id="smFootnote" class="footnote">Validasi skema otomatis pada layanan ingestion.</p>
             </section>
           </div>
 
-          <section class="panel">
-            <div class="section-heading">
-              <p class="eyebrow">D5 — SURAT MATI (DEAD-LETTER QUEUE)</p>
-              <h3>Muatan Ditolak Beserta Alasan &amp; Versi Skema</h3>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Waktu</th>
-                    <th>Topik</th>
-                    <th>Alasan Penolakan</th>
-                    <th>Versi Skema</th>
-                    <th>Cuplikan Muatan</th>
-                  </tr>
-                </thead>
-                <tbody id="tbodySuratMati">
-                  <tr><td colspan="6">Memuat surat mati...</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <!-- RIGHT RAIL (TAB 02) -->
+          <aside class="right-rail">
+            <section class="card alarm-status-card" data-section="D6">
+              <div class="card-head">
+                <h3>Alarm Aktif</h3>
+                <span id="kpiAlarmPill" class="pill pill-green"><span id="kpiAlarm">0</span> Aktif</span>
+              </div>
+
+              <div id="alarmNormalState" class="normal-state">
+                <img class="shield-img" src="assets/status-normal-shield.png" alt="Ilustrasi Sistem Normal">
+                <h4>Semua Sistem Normal</h4>
+                <p id="catatanAlarmAktif">Tidak ada alarm peringatan atau kritis dalam jendela 30 menit terakhir.</p>
+                <div class="metric-tiles-2">
+                  <div class="metric-tile">
+                    <span>Ambang Suhu</span>
+                    <strong>40.0 °C</strong>
+                  </div>
+                  <div class="metric-tile">
+                    <span>Jendela Aktif</span>
+                    <strong id="alarmWindowVal">30 menit</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div id="alarmActiveList" class="event-list" hidden></div>
+            </section>
+
+            <section class="card rail-history-card">
+              <div class="card-head">
+                <h3>Riwayat Aktivitas</h3>
+                <select id="filterSevAlarm" class="pill-select pill-select-sm" aria-label="Filter tingkat kejadian">
+                  <option value="">Semua</option>
+                  <option value="kritis">Kritis</option>
+                  <option value="peringatan">Peringatan</option>
+                </select>
+              </div>
+              <div id="listAlarmRiwayat" class="event-list">
+                <div class="empty-inline">Belum ada riwayat aktivitas.</div>
+              </div>
+              <button type="button" id="btnEksporCsv" class="btn-soft-full">Ekspor Log Kejadian CSV</button>
+            </section>
+          </aside>
         </section>
 
         <!-- TAB 03: D4 & SERVER OTA -->
-        <section id="panelOta" role="tabpanel" aria-labelledby="tabOta" hidden>
-          <section class="panel" style="margin-bottom:16px;">
-            <div class="section-heading">
-              <p class="eyebrow">D4 — KEMAJUAN KAMPANYE OTA PER PERANGKAT</p>
-              <h3>Status Keadaan, Potongan Diterima &amp; Deteksi Mandek</h3>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Kampanye</th>
-                    <th>Versi</th>
-                    <th>Device ID</th>
-                    <th>Keadaan OTA</th>
-                    <th>Potongan</th>
-                    <th>Lama di Keadaan</th>
-                    <th>Status Mandek</th>
-                    <th>Alasan Gagal</th>
-                  </tr>
-                </thead>
-                <tbody id="tbodyOtaStatus">
-                  <tr><td colspan="8">Belum ada kampanye OTA.</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
+        <section id="panelOta" class="bento-grid" role="tabpanel" aria-labelledby="tabOta" data-section="D4" hidden>
+          <div class="center-col">
+            <!-- 3 OTA KPI CARDS -->
+            <div class="kpi-row-3">
+              <article class="card kpi-card">
+                <div class="kpi-head-inline">
+                  <span class="kpi-card-title">Kampanye Berhasil</span>
+                  <span id="kpiOtaSuksesPill" class="pill pill-green">0% Sukses</span>
+                </div>
+                <div class="kpi-dot-line"><span id="kpiOtaBerhasilSub">0 selesai dari 0 kampanye</span></div>
+                <div class="kpi-stat-split">
+                  <span id="kpiOtaBerhasil" class="kpi-big-num">0 / 0</span>
+                  <span id="kpiOtaBerhasilPct" class="kpi-pct-green">0.0%</span>
+                </div>
+                <div class="prog-track prog-emerald">
+                  <div id="barOtaBerhasil" class="prog-fill fill-emerald" style="width:0%"></div>
+                </div>
+              </article>
 
-          <div class="grid-2col">
-            <section class="panel">
-              <div class="section-heading">
-                <p class="eyebrow">REGISTRI FIRMWARE</p>
-                <h3>Unggah Biner Firmware (.bin)</h3>
+              <article class="card kpi-card">
+                <div class="kpi-card-title">Rollback &amp; Gagal</div>
+                <div class="kpi-dots-list">
+                  <div class="kpi-dot-line"><span class="dot dot-amber"></span><span id="kpiOtaRollbackSub">Rollback : 0 kampanye</span></div>
+                  <div class="kpi-dot-line"><span class="dot dot-red"></span><span id="kpiOtaFailedSub">Gagal : 0 kampanye</span></div>
+                </div>
+                <div class="kpi-stat-split">
+                  <span id="kpiOtaGagal" class="kpi-med">0 total</span>
+                  <span id="kpiOtaGagalPct" class="kpi-pct-amber">0.0%</span>
+                </div>
+                <div class="prog-track prog-amber">
+                  <div id="barOtaGagal" class="prog-fill fill-amber" style="width:0%"></div>
+                </div>
+              </article>
+
+              <article class="card kpi-card">
+                <div class="kpi-head-inline">
+                  <span class="kpi-card-title">Deteksi OTA Mandek</span>
+                  <span id="kpiOtaMandekPill" class="pill pill-red"><span id="kpiMandek">0 OTA mandek</span></span>
+                </div>
+                <div class="kpi-dots-list">
+                  <div class="kpi-dot-line"><span class="dot dot-red"></span><span id="kpiOtaMandekSub1">Tidak ada kampanye tertahan</span></div>
+                  <div class="kpi-dot-line"><span class="dot dot-muted"></span><span id="kpiOtaMandekSub2">Ambang tertahan &gt; 15 menit</span></div>
+                </div>
+                <div class="kpi-stat-split">
+                  <span id="kpiOtaMandek" class="kpi-med">0 aktif</span>
+                  <span id="kpiOtaMandekPct" class="kpi-pct-red">0.0%</span>
+                </div>
+                <div class="prog-track prog-red">
+                  <div id="barOtaMandek" class="prog-fill fill-red" style="width:0%"></div>
+                </div>
+              </article>
+            </div>
+
+            <!-- MAIN OTA TABLE -->
+            <section class="card table-card ota-main-card">
+              <div class="card-head ota-head">
+                <div>
+                  <div class="eyebrow">PEMBARUAN PERANGKAT</div>
+                  <h3>Riwayat Kampanye OTA</h3>
+                </div>
+                <div class="seg-tabs" role="group" aria-label="Filter status kampanye">
+                  <button type="button" id="btnOtaAll" class="seg-btn active" data-ota-filter="all">Semua (0)</button>
+                  <button type="button" id="btnOtaSelesai" class="seg-btn" data-ota-filter="confirmed">Selesai</button>
+                  <button type="button" id="btnOtaTertahan" class="seg-btn seg-btn-warn" data-ota-filter="mandek">Tertahan (0)</button>
+                </div>
               </div>
-              <form id="formUnggahOta" style="display:flex; flex-direction:column; gap:10px;">
-                <label>Versi Firmware
-                  <input type="text" id="inpOtaVersi" placeholder="1.3.0" required>
-                </label>
-                <label>Kode Versi Numerik (opsional)
-                  <input type="number" id="inpOtaVersionCode" min="1" placeholder="Otomatis dari semver, mis. 10300">
-                </label>
-                <label>Catatan Perubahan
+
+              <div class="table-wrap">
+                <table class="bento-table">
+                  <thead>
+                    <tr>
+                      <th>Kampanye</th>
+                      <th>Versi</th>
+                      <th>Perangkat</th>
+                      <th>Keadaan</th>
+                      <th>Potongan</th>
+                      <th>Durasi</th>
+                      <th>Status</th>
+                      <th>Keterangan</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyOtaStatus">
+                    <tr><td colspan="8">Belum ada kampanye OTA.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p id="otaFootnote" class="footnote">Ambang tertahan: lebih dari 15 menit pada keadaan non-terminal.</p>
+            </section>
+          </div>
+
+          <!-- RIGHT RAIL (TAB 03 FORMS) -->
+          <aside class="right-rail">
+            <section class="card form-card">
+              <div class="eyebrow">REGISTRASI FIRMWARE</div>
+              <h3 class="form-title">Unggah Firmware Baru</h3>
+              <form id="formUnggahOta" class="bento-form">
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>Versi Firmware</span>
+                    <input type="text" id="inpOtaVersi" placeholder="1.3.0" required>
+                  </label>
+                  <label class="field">
+                    <span>Kode Versi</span>
+                    <input type="number" id="inpOtaVersionCode" min="1" placeholder="10300">
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Catatan Perubahan</span>
                   <input type="text" id="inpOtaCatatan" placeholder="Perbaikan model &amp; pengawas waktu">
                 </label>
-                <label>Berkas Firmware (.bin)
-                  <input type="file" id="inpOtaFile" accept=".bin" required>
-                </label>
-                <button type="submit" class="primary">Unggah &amp; Hitung SHA-256</button>
+                <div class="field">
+                  <span>Berkas Firmware (.bin)</span>
+                  <label class="dropzone" for="inpOtaFile">
+                    <span class="dz-icon" aria-hidden="true">
+                      <svg viewBox="0 0 16 16" fill="none" width="15" height="15">
+                        <path d="M8 11.5V3M4.5 6.5L8 3L11.5 6.5M2.5 13H13.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </span>
+                    <strong id="fileDropName">Pilih berkas firmware (.bin)</strong>
+                    <span id="fileDropSub">Siap diverifikasi dengan SHA256</span>
+                    <input type="file" id="inpOtaFile" accept=".bin" class="sr-only" required>
+                  </label>
+                </div>
+                <button type="submit" class="btn-dark-full">Unggah &amp; Verifikasi SHA256</button>
                 <p id="msgUnggahOta" class="footnote"></p>
               </form>
             </section>
 
-            <section class="panel">
-              <div class="section-heading">
-                <p class="eyebrow">PELUNCURAN KAMPANYE MQTT</p>
-                <h3>Kirim Manifes (<code>ota/offer</code>) &amp; Potongan</h3>
-              </div>
-              <form id="formKampanyeOta" style="display:flex; flex-direction:column; gap:10px;">
-                <label>Pilih Versi dari Registri
+            <section class="card form-card">
+              <div class="eyebrow">PELUNCURAN KAMPANYE MQTT</div>
+              <h3 class="form-title">Kirim Pembaruan OTA</h3>
+              <form id="formKampanyeOta" class="bento-form">
+                <label class="field">
+                  <span>Pilih Versi dari Registri</span>
                   <select id="selOtaVersi"></select>
                 </label>
-                <label>Perangkat Sasaran (pisahkan koma)
-                  <input type="text" id="inpOtaDevices" value="g00-b01">
-                </label>
-                <label>Ukuran Potongan (byte)
-                  <input type="number" id="inpOtaChunkSize" value="1024" min="128" max="4096">
-                </label>
-                <label style="flex-direction:row; align-items:center; gap:8px; cursor:pointer;">
+                <div class="form-row-2-asym">
+                  <label class="field">
+                    <span>Perangkat Sasaran</span>
+                    <input type="text" id="inpOtaDevices" value="g00-b01">
+                  </label>
+                  <label class="field">
+                    <span>Potongan (B)</span>
+                    <input type="number" id="inpOtaChunkSize" value="1024" min="128" max="4096">
+                  </label>
+                </div>
+                <label class="chk-box-row">
                   <input type="checkbox" id="chkAllowDowngrade">
-                  Izinkan penurunan versi (<code>allow_downgrade</code>)
+                  <span>Izinkan turun versi (downgrade)</span>
                 </label>
-                <button type="submit" class="primary">Luncurkan Kampanye OTA</button>
+                <div class="info-banner">
+                  Dikirim via broker MQTT dengan perlindungan versi dan verifikasi SHA256.
+                </div>
+                <button type="submit" class="btn-dark-full">Luncurkan Kampanye OTA</button>
                 <p id="msgKampanyeOta" class="footnote"></p>
               </form>
             </section>
-          </div>
+          </aside>
         </section>
       </main>
     </div>
   </div>
+
   <script src="app.js"></script>
 </body>
 </html>
