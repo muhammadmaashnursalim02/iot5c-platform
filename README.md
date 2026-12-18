@@ -9,9 +9,9 @@ Repositori implementasi **Kelas 5C** untuk tugas kolaboratif mata kuliah Teknolo
 - **Kelas:** 5C
 - **Nomor Kelompok:** Kelompok 7
 - **Daftar Anggota & Pembagian Peran (Bagian 15.2 butir 1):**
-  - Muhammad Ma'ash Nursalim (`[ISI NIM]`) — Fokus Teknis
-  - Muhammad Bintang Al Ghozali (`[ISI NIM]`) — Fokus Laporan
-  - Felix Reinaldy Togarma (`[ISI NIM]`) — Fokus Teori
+  - **Muhammad Ma'ash Nursalim** (`2042241012`) — **Fokus Teknis:** perancangan & implementasi end-to-end broker Mosquitto & ACL, layanan ingestion & validasi skema Rust (`V1`–`V8`), skema/migrasi PostgreSQL 16 & deduplikasi DDL, dasbor Axum (`D1`–`D6`), server OTA MQTT, firmware uji ESP32-S3 (`app0`/`app1` OTA, SNTP, rollback), serta skrip pengujian otomatis & keamanan.
+  - **Muhammad Bintang Al Ghozali** (`2042241060`) — **Fokus Laporan:** penyusunan struktur & redaksi laporan (`dok/laporan.tex`, `README.md`), integrasi rantai laporan otomatis (`agregasi.py`, `statistik.py`, `bangkit_nilai.py`, `gnuplot`, kompilasi `pdflatex` tanpa `-shell-escape`), kurasi bukti pengujian & tangkapan dasbor, serta audit kelengkapan matriks Lampiran C dan Pernyataan Integritas.
+  - **Felix Reinaldy Togarma** (`2042241070`) — **Fokus Teori:** kajian landasan teori & spesifikasi protokol (MQTT 5.0, QoS 1/LWT, JSON Schema, arsitektur partisi A/B OTA ESP-IDF), penyelarasan draf kontrak lintas kelas (`kontrak/kontrak_mqtt_v1.0.md`, `kontrak/kontrak_ota_v1.0.md`), formulasi matematis metrik & uji hipotesis nonparametrik (*Mann–Whitney U*, *Kruskal–Wallis*, autokorelasi lag-1, *bootstrap* 95%, koreksi Bonferroni), serta rujukan pustaka.
 
 ---
 
@@ -113,7 +113,7 @@ Seluruh angka pada [`hasil/laporan_20261217.pdf`](hasil/laporan_20261217.pdf) da
 1. **Pembacaan larik sensor gas ADC eksternal nyata (`mode=live`):** papan fisik ESP32-S3 yang diuji berstatus polos, sehingga pembacaan baru mencakup sensor suhu internal chip serta inferensi TinyML acuan `replay`.
 2. **Uji hipotesis antarperangkat fisik (`T-STA-03`):** skrip `laporan_otomatis/tools/statistik.py` (Mann–Whitney U, Kruskal–Wallis, lag-1 autocorrelation, bootstrap CI 95%, Bonferroni) sudah siap, namun baru tersedia satu papan ESP32-S3 fisik sehingga syarat minimal dua perangkat dengan masing-masing >=3 sampel non-sintetis pada firmware identik belum terpenuhi.
 3. **Pembekuan kontrak M2 dan 6 sesi integrasi lintas kelas (`I1`–`I6`):** nilai `[ISI]` pada [`kontrak/kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) dan [`kontrak/kontrak_ota_v1.0.md`](kontrak/kontrak_ota_v1.0.md) menunggu koordinasi dengan pasangan Kelas 5A beserta penandatanganan `kontrak/berita_acara_integrasi_*.md`.
-4. **NIM & tanda tangan:** placeholder `[ISI NIM]` dan tanda tangan pada README ini serta halaman Pernyataan Integritas [`dok/laporan.tex`](dok/laporan.tex) wajib dilengkapi sebelum penyerahan arsip akhir.
+4. **Tanda tangan lembar integritas:** identitas kelompok, NIM, dan rincian peran telah lengkap; tanda tangan fisik/digital pada halaman Pernyataan Integritas [`dok/laporan.tex`](dok/laporan.tex) perlu dibubuhkan sebelum penyerahan arsip akhir.
 
 ---
 

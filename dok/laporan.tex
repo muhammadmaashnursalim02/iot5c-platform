@@ -47,8 +47,8 @@
 
 \title{Laporan Penugasan Teknologi IoT:\\Platform Penerimaan MQTT, Basis Data PostgreSQL, Dasbor, Server OTA, dan Pengujian Perangkat Keras ESP32-S3}
 \author{Kelas 5C -- Kelompok 7\\
-\small Anggota: Muhammad Ma'ash Nursalim ([ISI NIM]), Muhammad Bintang Al Ghozali ([ISI NIM]),\\
-\small Felix Reinaldy Togarma ([ISI NIM])}
+\small Anggota: Muhammad Ma'ash Nursalim (2042241012), Muhammad Bintang Al Ghozali (2042241060),\\
+\small Felix Reinaldy Togarma (2042241070)}
 \date{17 Desember 2026}
 
 \begin{document}
@@ -306,19 +306,19 @@ Seluruh keterbatasan berikut dicatat secara terbuka agar hasil pengujian tidak d
   \item \textbf{Uji hipotesis antarperangkat (\texttt{T-STA-03}, status BELUM):} logika statistik (\emph{Mann--Whitney U}, \emph{Kruskal--Wallis}, autokorelasi lag-1, bootstrap 95\%, dan koreksi Bonferroni) telah terimplementasi di \nolinkurl{laporan_otomatis/tools/statistik.py}, namun belum dapat menarik perbandingan antarperangkat karena perangkat keras fisik yang tersedia baru satu papan (\texttt{g00-b01}).
   \item \textbf{Integrasi lintas kelas dan pembekuan kontrak (\texttt{I1}--\texttt{I6}, status BELUM):} \nolinkurl{kontrak/kontrak_mqtt_v1.0.md} dan \nolinkurl{kontrak/kontrak_ota_v1.0.md} menunggu pengisian dan pembekuan nilai terbuka \texttt{[ISI]} bersama pasangan Kelas~5A serta penandatanganan berita acara integrasi.
   \item \textbf{Selisih jam SNTP (\emph{clock offset}):} pengukuran kelatenan $\Delta t_i = t_{\text{terima},i} - t_{\text{pesan},i}$ pada ESP32-S3 bergantung pada sinkronisasi SNTP terhadap jam sistem host sehingga mengandung offset jam residual antarperangkat.
-  \item \textbf{NIM \& tanda tangan kelompok ([ISI NIM]):} nomor kelompok (Kelompok~7), nama anggota, dan fokus peran telah diisi; NIM serta tanda tangan pada halaman Pernyataan Integritas tetap bertanda \texttt{[ISI NIM]} untuk dilengkapi sebelum pengumpulan arsip.
+  \item \textbf{Tanda tangan lembar integritas:} nomor kelompok (Kelompok~7), nama, NIM, serta rincian pembagian peran anggota telah lengkap; hanya tanda tangan fisik/digital pada halaman Pernyataan Integritas yang perlu dibubuhkan saat pengumpulan arsip akhir.
 \end{enumerate}
 
 \clearpage
 \section{Pernyataan Integritas}
 Sesuai Bagian~17.5 Panduan Penugasan, kami selaku penyusun menyatakan dengan jujur kelima butir berikut:
 
-\begin{enumerate}[leftmargin=1.5em]
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt,parsep=1pt,topsep=3pt]
   \item \textbf{Pembagian kerja yang sebenarnya:}
-  \begin{itemize}[leftmargin=1.3em]
-    \item Anggota~1 (Muhammad Ma'ash Nursalim / [ISI NIM]): Fokus Teknis.
-    \item Anggota~2 (Muhammad Bintang Al Ghozali / [ISI NIM]): Fokus Laporan.
-    \item Anggota~3 (Felix Reinaldy Togarma / [ISI NIM]): Fokus Teori.
+  \begin{itemize}[leftmargin=1.3em,itemsep=1pt,parsep=1pt,topsep=2pt]
+    \item Anggota~1 (Muhammad Ma'ash Nursalim / 2042241012) -- \textbf{Fokus Teknis:} perancangan dan implementasi sistem \emph{end-to-end} meliputi broker Eclipse Mosquitto ber-ACL, layanan \emph{ingestion} dan validasi deklaratif Rust (\texttt{V1}--\texttt{V8}), skema dan migrasi PostgreSQL~16 beserta deduplikasi DDL, dasbor web Axum (\texttt{D1}--\texttt{D6}), peladen OTA MQTT, \emph{firmware} klien uji ESP32-S3 partisi ganda \nolinkurl{app0}/\allowbreak\nolinkurl{app1} dengan SNTP dan \emph{rollback}, serta eksekusi pengujian otomatis dan keamanan.
+    \item Anggota~2 (Muhammad Bintang Al Ghozali / 2042241060) -- \textbf{Fokus Laporan:} penyusunan struktur, redaksi, dan penyelarasan laporan teknis (\nolinkurl{dok/laporan.tex} dan \nolinkurl{README.md}), integrasi alur pembangkitan laporan otomatis (\nolinkurl{agregasi.py}, \nolinkurl{statistik.py}, \nolinkurl{bangkit_nilai.py}, grafik \texttt{gnuplot}, serta kompilasi \texttt{pdflatex} tanpa \texttt{-shell-escape}), kurasi berkas bukti pengujian dan tangkapan layar dasbor, serta verifikasi kelengkapan matriks Lampiran~C dan Pernyataan Integritas.
+    \item Anggota~3 (Felix Reinaldy Togarma / 2042241070) -- \textbf{Fokus Teori:} kajian landasan teori dan penyelarasan spesifikasi protokol mencakup standar MQTT~5.0 (QoS~1, LWT, topik \emph{retained}), draf kontrak lintas kelas Lampiran~A dan~B (\nolinkurl{kontrak_mqtt_v1.0.md}, \nolinkurl{kontrak_ota_v1.0.md}), prinsip validasi deklaratif JSON Schema dan partisi ganda OTA ESP-IDF, formulasi matematis metrik evaluasi serta uji hipotesis nonparametrik (\emph{Mann--Whitney U}, \emph{Kruskal--Wallis}, autokorelasi lag-1, \emph{bootstrap} 95\%, koreksi Bonferroni), dan penyusunan daftar pustaka.
   \end{itemize}
   \item \textbf{Asal seluruh angka kinerja:} seluruh angka evaluasi dan statistik pada laporan ini maupun \nolinkurl{hasil/laporan_20261217.pdf} dibangkitkan secara otomatis dari pengujian yang tercatat (\nolinkurl{hasil/stat.json}, \nolinkurl{hasil/perantara/nilai.tex}, \nolinkurl{hasil/penghitung_penerimaan.csv}, \nolinkurl{hasil/registri_firmware.csv}, \nolinkurl{hasil/surat_mati_contoh.csv}, \nolinkurl{hasil/bukti_esp32_hardware.log}, \nolinkurl{hasil/serial_esp32_ota_e2e.log}, dan berkas \nolinkurl{hasil/bukti_*.log}), tanpa pengetikan angka hasil secara manual.
   \item \textbf{Daftar pekerjaan yang belum selesai:} pengujian larik sensor gas eksternal \texttt{mode=live}, pembekuan kontrak M2 bersama Kelas~5A, keenam sesi integrasi \texttt{I1}--\texttt{I6} beserta berita acaranya, serta pengumpulan sampel minimal dua papan fisik untuk uji hipotesis \texttt{T-STA-03}.
@@ -326,16 +326,16 @@ Sesuai Bagian~17.5 Panduan Penugasan, kami selaku penyusun menyatakan dengan juj
   \item \textbf{Kebersihan kredensial dan kunci privat:} arsip ini tidak memuat kredensial produksi, kata sandi \nolinkurl{.env}, \nolinkurl{broker/passwd}, \nolinkurl{secrets.h}, token, maupun berkas kunci privat/sertifikat klien (\texttt{.pem}/\texttt{.key}), sebagaimana telah dipindai otomatis oleh \nolinkurl{alat/uji_keamanan_laporan.py} (\texttt{T-SEC-04}) pada berkas terlacak maupun seluruh riwayat commit Git tanpa pernah terjadi kebocoran rahasia.
 \end{enumerate}
 
-\vspace{1.2cm}
+\vspace{0.4cm}
 \noindent\textbf{Tanda Tangan Seluruh Anggota Kelompok:}
-\vspace{0.5cm}
+\vspace{0.25cm}
 
 \noindent\small
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
-\textbf{Anggota 1 (Teknis)} & \textbf{Anggota 2 (Laporan)} & \textbf{Anggota 3 (Teori)} \\[1.8cm]
+\textbf{Anggota 1 (Teknis)} & \textbf{Anggota 2 (Laporan)} & \textbf{Anggota 3 (Teori)} \\[1.2cm]
 \rule{4.2cm}{0.4pt} & \rule{4.2cm}{0.4pt} & \rule{4.2cm}{0.4pt} \\
 Nama:\newline Muhammad Ma'ash Nursalim & Nama:\newline Muhammad Bintang Al Ghozali & Nama:\newline Felix Reinaldy Togarma \\
-NIM: [ISI NIM] & NIM: [ISI NIM] & NIM: [ISI NIM] \\
+NIM: 2042241012 & NIM: 2042241060 & NIM: 2042241070 \\
 \end{tabularx}
 
 \clearpage
