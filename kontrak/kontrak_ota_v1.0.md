@@ -58,6 +58,8 @@ Manifes kampanye diterbitkan oleh server OTA Kelas 5C ke topik `iot5/{tenant}/{d
 
 Setelah jeda inisialisasi singkat (`120 ms` sesudah `ota/offer`), server memotong biner menjadi blok sepanjang `chunk_size_byte` dan menerbitkan tiap blok ke `iot5/{tenant}/{device_id}/ota/chunk` (QoS 1, tidak retained) dengan jeda antarpotongan default `25 ms` (rentang `5..500 ms`).
 
+**Flow control berbasis ACK (peladen `ota-ack-window-v6`).** Peladen tidak menerbitkan seluruh potongan sekaligus. Untuk tiap perangkat, paling banyak `jendela_ack` potongan (default `4`, rentang `1..16`; `0` = mode lama tanpa jendela) boleh terkirim tanpa `ota/ack`. Potongan berikutnya baru diterbitkan setelah ACK masuk, sehingga antrean MQTT/TCP pada papan tidak pernah lebih dari `jendela_ack` potongan. Potongan yang tidak terkonfirmasi dalam batas waktu adaptif (`1,2..12 s`, dihitung dari waktu bolak-balik ACK yang terukur) atau yang dibalas `chunk_hash_cocok=false` dikirim ulang, dan jendela diperkecil sementara (minimal `1`). Pengiriman ke perangkat dihentikan bila tidak ada ACK baru selama `90 s`; perangkat kemudian berakhir `FAILED` melalui `timeout_unduh_s`. Konsekuensi bagi firmware: **satu `ota/ack` per potongan wajib dikirim** (termasuk untuk potongan duplikat), dan potongan dapat tiba tidak berurutan sehingga penulisan harus memakai offset `seq × chunk_size_byte` (mis. `esp_ota_write_with_offset`).
+
 ### Contoh Muatan `ota/chunk` (Ilustratif)
 
 ```json
@@ -179,3 +181,4 @@ Firmware sasaran **wajib** lulus tiga pemeriksaan minimum sebelum boleh mengirim
 | Versi | Tanggal | Disetujui oleh | Perubahan |
 |---|---|---|---|
 | 1.0-draf | 2026-12-16 | `[5A]` (menunggu) / `5C` | Draf diselaraskan dengan Lampiran B Panduan, `platform/dasbor/src/main.rs`, `platform/skema/muatan_v1.0.json`, dan migrasi `004_kontrak_ota_dan_riwayat.sql`. Siap dibekukan bersama 5A pada `[ISI tanggal]`. |
+| 1.0-draf (rev. 1) | 2026-12-20 | `5C` (menunggu tinjauan `[5A]`) | Peladen menambahkan flow control berbasis ACK (`jendela_ack`, default `4`) pada pengiriman `ota/chunk` (B.2). Format muatan tidak berubah; mode lama tetap tersedia dengan `jendela_ack: 0`. |

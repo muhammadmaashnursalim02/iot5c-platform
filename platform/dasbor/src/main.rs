@@ -5,13 +5,13 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use rumqttc::{AsyncClient, MqttOptions, QoS};
+use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS, SubscribeReasonCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -19,7 +19,8 @@ use std::{
     },
     time::Duration,
 };
-use tokio::time::{sleep, Instant};
+use tokio::sync::mpsc;
+use tokio::time::{sleep, sleep_until, Instant};
 use tower_http::services::ServeDir;
 
 #[derive(Clone)]
@@ -68,6 +69,9 @@ struct KampanyeOtaReq {
     timeout_self_test_s: Option<i32>,
     tunggu_siap_detik: Option<u64>,
     kirim_ulang_maks: Option<u8>,
+    /// Jumlah maksimum potongan yang boleh belum terkonfirmasi `ota/ack` per perangkat
+    /// (flow control berbasis ACK). `0` = mode lama (kirim beruntun + ronde kirim ulang).
+    jendela_ack: Option<u8>,
 }
 
 type ApiErr = (StatusCode, Json<Value>);
@@ -524,7 +528,7 @@ async fn get_ota_registri(
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(json!({
-            "versi_server": "ota-ack-retry-v5",
+            "versi_server": VERSI_SERVER_OTA,
             "firmware": firmware,
             "kampanye": kampanye
         })),
@@ -862,6 +866,400 @@ async fn kirim_satu_potongan(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Flow control OTA berbasis ACK (jendela geser per perangkat)
+//
+// Peladen tidak lagi menembakkan seluruh potongan sekaligus. Untuk tiap perangkat,
+// paling banyak `jendela` potongan boleh "di udara" (terkirim tetapi belum dikonfirmasi
+// `ota/ack`). Potongan baru hanya diterbitkan setelah ada ACK, sehingga antrean MQTT/TCP
+// pada papan lambat (mis. g00-b02) tidak pernah meluap. ACK dibaca langsung dari broker
+// (berlangganan `ota/ack`) dengan cadangan pembacaan tabel `ota_potongan_ack`.
+// ---------------------------------------------------------------------------
+
+const VERSI_SERVER_OTA: &str = "ota-ack-window-v6";
+const JENDELA_DEFAULT: u8 = 4;
+const JENDELA_MAKS: u8 = 16;
+const RTO_AWAL: Duration = Duration::from_millis(4000);
+const RTO_MIN: Duration = Duration::from_millis(1200);
+const RTO_MAKS: Duration = Duration::from_secs(12);
+/// Hentikan pengiriman ke perangkat yang tidak menambah ACK sama sekali selama ini.
+const MACET_DETIK: u64 = 90;
+/// Bila tidak ada ACK via MQTT selama ini, baca ACK dari basis data (jalur ingestion).
+const CADANGAN_DB: Duration = Duration::from_millis(1500);
+
+#[derive(Debug, Clone, Copy)]
+struct AckPotongan {
+    seq: usize,
+    ok: bool,
+}
+
+/// Mengurai pesan `iot5/{tenant}/{dev}/ota/ack` milik kampanye `cid`.
+fn urai_ack(topik: &str, muatan: &[u8], tenant: &str, cid: &str) -> Option<(String, AckPotongan)> {
+    let bagian: Vec<&str> = topik.split('/').collect();
+    if bagian.len() != 5
+        || bagian[0] != "iot5"
+        || bagian[1] != tenant
+        || bagian[3] != "ota"
+        || bagian[4] != "ack"
+    {
+        return None;
+    }
+    let v: Value = serde_json::from_slice(muatan).ok()?;
+    if v.get("campaign_id").and_then(|x| x.as_str()) != Some(cid) {
+        return None;
+    }
+    let seq = v.get("seq").and_then(|x| x.as_i64())?;
+    if seq < 0 {
+        return None;
+    }
+    let diterima = v.get("diterima").and_then(|x| x.as_bool()).unwrap_or(false);
+    let hash_ok = v.get("chunk_hash_cocok").and_then(|x| x.as_bool()).unwrap_or(false);
+    Some((
+        bagian[2].to_string(),
+        AckPotongan {
+            seq: seq as usize,
+            ok: diterima && hash_ok,
+        },
+    ))
+}
+
+/// Penaksir waktu bolak-balik (Jacobson/Karels) untuk batas waktu ACK adaptif.
+struct PenaksirRtt {
+    srtt: Option<f64>,
+    rttvar: f64,
+    rto: Duration,
+}
+
+impl PenaksirRtt {
+    fn baru() -> Self {
+        Self {
+            srtt: None,
+            rttvar: 0.0,
+            rto: RTO_AWAL,
+        }
+    }
+
+    fn sampel(&mut self, r: Duration) {
+        let r = r.as_secs_f64();
+        let s = match self.srtt {
+            None => {
+                self.rttvar = r / 2.0;
+                r
+            }
+            Some(s) => {
+                self.rttvar = 0.75 * self.rttvar + 0.25 * (s - r).abs();
+                0.875 * s + 0.125 * r
+            }
+        };
+        self.srtt = Some(s);
+        let rto = s + (4.0 * self.rttvar).max(0.2);
+        self.rto = Duration::from_secs_f64(rto).clamp(RTO_MIN, RTO_MAKS);
+    }
+
+    fn mundur(&mut self) {
+        self.rto = (self.rto * 2).min(RTO_MAKS);
+    }
+}
+
+struct KonteksJendela {
+    client: AsyncClient,
+    pool: PgPool,
+    tenant: String,
+    cid: String,
+    kampanye_id: i64,
+    bytes: Arc<Vec<u8>>,
+    ukuran_potongan: usize,
+    jumlah_potongan: i32,
+    jendela: usize,
+    jeda_ms: u64,
+    deadline: Instant,
+}
+
+impl KonteksJendela {
+    fn potongan(&self, idx: usize) -> &[u8] {
+        let awal = idx * self.ukuran_potongan;
+        let akhir = (awal + self.ukuran_potongan).min(self.bytes.len());
+        &self.bytes[awal..akhir]
+    }
+}
+
+#[derive(Debug)]
+#[allow(dead_code)] // isi varian dibaca lewat format Debug pada log
+enum HasilJendela {
+    Lengkap,
+    LewatUnduh(String),
+    Macet,
+    BatasWaktu,
+    SaluranPutus,
+}
+
+/// Status jendela satu perangkat.
+struct StatusJendela {
+    diakui: Vec<bool>,
+    coba: Vec<u32>,
+    sisa: usize,
+    di_udara: HashMap<usize, Instant>,
+    antre_ulang: VecDeque<usize>,
+    berikut: usize,
+    cwnd: usize,
+    jendela_maks: usize,
+    ack_sejak_naik: usize,
+    rtt: PenaksirRtt,
+    maju_terakhir: Instant,
+}
+
+impl StatusJendela {
+    fn baru(n: usize, jendela: usize) -> Self {
+        Self {
+            diakui: vec![false; n],
+            coba: vec![0; n],
+            sisa: n,
+            di_udara: HashMap::new(),
+            antre_ulang: VecDeque::new(),
+            berikut: 0,
+            cwnd: jendela,
+            jendela_maks: jendela,
+            ack_sejak_naik: 0,
+            rtt: PenaksirRtt::baru(),
+            maju_terakhir: Instant::now(),
+        }
+    }
+
+    /// Potongan berikut yang perlu dikirim: kiriman ulang didahulukan.
+    fn ambil_berikut(&mut self) -> Option<usize> {
+        while let Some(i) = self.antre_ulang.pop_front() {
+            if !self.diakui[i] && !self.di_udara.contains_key(&i) {
+                return Some(i);
+            }
+        }
+        let n = self.diakui.len();
+        while self.berikut < n
+            && (self.diakui[self.berikut] || self.di_udara.contains_key(&self.berikut))
+        {
+            self.berikut += 1;
+        }
+        if self.berikut < n {
+            self.berikut += 1;
+            Some(self.berikut - 1)
+        } else {
+            None
+        }
+    }
+
+    /// Catat ACK positif. `ukur_rtt` = boleh dipakai sebagai sampel RTT (jalur MQTT langsung).
+    fn akui(&mut self, seq: usize, sekarang: Instant, ukur_rtt: bool) {
+        if seq >= self.diakui.len() {
+            return;
+        }
+        if let Some(t) = self.di_udara.remove(&seq) {
+            // Algoritma Karn: hanya potongan yang terkirim sekali yang menjadi sampel RTT
+            if ukur_rtt && self.coba[seq] == 1 {
+                self.rtt.sampel(sekarang.saturating_duration_since(t));
+            }
+        }
+        if !self.diakui[seq] {
+            self.diakui[seq] = true;
+            self.sisa -= 1;
+            self.maju_terakhir = sekarang;
+            self.ack_sejak_naik += 1;
+            if self.ack_sejak_naik >= self.cwnd {
+                self.cwnd = (self.cwnd + 1).min(self.jendela_maks);
+                self.ack_sejak_naik = 0;
+            }
+        }
+    }
+
+    /// ACK negatif (gagal tulis / hash tidak cocok): kirim ulang secepatnya.
+    fn tolak(&mut self, seq: usize) {
+        if seq >= self.diakui.len() || self.diakui[seq] {
+            return;
+        }
+        self.di_udara.remove(&seq);
+        self.antre_ulang.push_front(seq);
+    }
+
+    fn jumlah_diakui(&self) -> usize {
+        self.diakui.len() - self.sisa
+    }
+}
+
+async fn keadaan_ota_perangkat(pool: &PgPool, kampanye_id: i64, dev: &str) -> Option<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT keadaan FROM ota_perangkat WHERE kampanye_id=$1 AND device_id=$2",
+    )
+    .bind(kampanye_id)
+    .bind(dev)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Mengirim seluruh potongan ke satu perangkat dengan jendela geser berbasis ACK.
+async fn kirim_berjendela(
+    ctx: Arc<KonteksJendela>,
+    dev: String,
+    mut rx: mpsc::UnboundedReceiver<AckPotongan>,
+) -> HasilJendela {
+    let kid = ctx.kampanye_id;
+    let n = ctx.jumlah_potongan.max(0) as usize;
+    let mut s = StatusJendela::baru(n, ctx.jendela.max(1));
+    let mut ack_mqtt_terakhir = Instant::now();
+    let mut cek_db_terakhir = Instant::now();
+    let mut kirim_ulang_total: u64 = 0;
+    let mut kedaluwarsa_total: u64 = 0;
+    let mut log_berikut = 100usize;
+    let mulai = Instant::now();
+
+    let hasil = loop {
+        if s.sisa == 0 {
+            break HasilJendela::Lengkap;
+        }
+        if Instant::now() >= ctx.deadline {
+            break HasilJendela::BatasWaktu;
+        }
+        if s.maju_terakhir.elapsed() >= Duration::from_secs(MACET_DETIK) {
+            break HasilJendela::Macet;
+        }
+
+        // 1. Isi jendela hingga cwnd potongan di udara
+        while s.di_udara.len() < s.cwnd && Instant::now() < ctx.deadline {
+            let Some(idx) = s.ambil_berikut() else { break };
+            if s.coba[idx] > 0 {
+                kirim_ulang_total += 1;
+            }
+            s.coba[idx] += 1;
+            kirim_satu_potongan(
+                &ctx.client,
+                &ctx.tenant,
+                &ctx.cid,
+                &dev,
+                idx,
+                ctx.jumlah_potongan,
+                ctx.potongan(idx),
+                kid,
+            )
+            .await;
+            s.di_udara.insert(idx, Instant::now());
+            if ctx.jeda_ms > 0 {
+                sleep(Duration::from_millis(ctx.jeda_ms)).await;
+            }
+        }
+
+        // 2. Tunggu ACK, kedaluwarsa potongan tertua, atau detak 1 detik
+        let sekarang = Instant::now();
+        let batas_rto = s
+            .di_udara
+            .values()
+            .min()
+            .map(|t| *t + s.rtt.rto)
+            .unwrap_or(sekarang + Duration::from_secs(1));
+        let batas = batas_rto
+            .min(sekarang + Duration::from_secs(1))
+            .min(ctx.deadline);
+        let mut masuk: Vec<AckPotongan> = Vec::new();
+        tokio::select! {
+            m = rx.recv() => match m {
+                Some(a) => masuk.push(a),
+                None => break HasilJendela::SaluranPutus,
+            },
+            _ = sleep_until(batas) => {}
+        }
+        while let Ok(a) = rx.try_recv() {
+            masuk.push(a);
+        }
+        let sekarang = Instant::now();
+        if !masuk.is_empty() {
+            ack_mqtt_terakhir = sekarang;
+        }
+        for a in masuk {
+            if a.ok {
+                s.akui(a.seq, sekarang, true);
+            } else {
+                s.tolak(a.seq);
+            }
+        }
+
+        // 3. Cadangan: ACK yang hanya sampai lewat ingestion -> basis data
+        if !s.di_udara.is_empty()
+            && ack_mqtt_terakhir.elapsed() >= CADANGAN_DB
+            && cek_db_terakhir.elapsed() >= CADANGAN_DB
+        {
+            cek_db_terakhir = Instant::now();
+            let rows = sqlx::query_scalar::<_, i32>(
+                "SELECT seq FROM ota_potongan_ack WHERE kampanye_id=$1 AND device_id=$2 AND diterima AND chunk_hash_cocok",
+            )
+            .bind(kid)
+            .bind(&dev)
+            .fetch_all(&ctx.pool)
+            .await
+            .unwrap_or_default();
+            let t = Instant::now();
+            for seq in rows {
+                if seq >= 0 {
+                    s.akui(seq as usize, t, false);
+                }
+            }
+        }
+
+        if s.jumlah_diakui() >= log_berikut {
+            eprintln!(
+                "dasbor-ota-{kid}: {dev} {}/{n} potongan terkonfirmasi (cwnd={}, rto={}ms, kirim_ulang={kirim_ulang_total})",
+                s.jumlah_diakui(),
+                s.cwnd,
+                s.rtt.rto.as_millis()
+            );
+            while log_berikut <= s.jumlah_diakui() {
+                log_berikut += 100;
+            }
+        }
+
+        // 4. Potongan yang melewati batas waktu ACK dianggap hilang
+        let sekarang = Instant::now();
+        let mut kedaluwarsa: Vec<usize> = s
+            .di_udara
+            .iter()
+            .filter(|(_, t)| sekarang >= **t + s.rtt.rto)
+            .map(|(i, _)| *i)
+            .collect();
+        if !kedaluwarsa.is_empty() {
+            kedaluwarsa.sort_unstable();
+            kedaluwarsa_total += kedaluwarsa.len() as u64;
+            // Tanda kemacetan: kecilkan jendela (multiplicative decrease) & mundurkan RTO
+            s.cwnd = (s.cwnd / 2).max(1);
+            s.ack_sejak_naik = 0;
+            s.rtt.mundur();
+
+            let keadaan = keadaan_ota_perangkat(&ctx.pool, kid, &dev).await;
+            if sudah_lewat_unduh(keadaan.as_ref()) {
+                break HasilJendela::LewatUnduh(keadaan.unwrap_or_default());
+            }
+            if !perangkat_online(&ctx.pool, &dev).await {
+                eprintln!("dasbor-ota-{kid}: {dev} luring saat unduhan, jeda kirim hingga daring kembali");
+                let _ = tunggu_perangkat_online(&ctx.pool, &dev, 30, ctx.deadline).await;
+            }
+            eprintln!(
+                "dasbor-ota-{kid}: {dev} {} potongan tanpa ACK (mis. seq={}), kirim ulang dengan cwnd={} rto={}ms",
+                kedaluwarsa.len(),
+                kedaluwarsa[0],
+                s.cwnd,
+                s.rtt.rto.as_millis()
+            );
+            for i in kedaluwarsa {
+                s.di_udara.remove(&i);
+                s.antre_ulang.push_back(i);
+            }
+        }
+    };
+
+    eprintln!(
+        "dasbor-ota-{kid}: {dev} selesai kirim berjendela: {hasil:?}, {}/{n} terkonfirmasi, kirim_ulang={kirim_ulang_total}, kedaluwarsa={kedaluwarsa_total}, durasi={:.1}s",
+        s.jumlah_diakui(),
+        mulai.elapsed().as_secs_f64()
+    );
+    hasil
+}
+
 async fn post_ota_kampanye(
     State(st): State<AppState>,
     Json(req): Json<KampanyeOtaReq>,
@@ -913,6 +1311,7 @@ async fn post_ota_kampanye(
     let timeout_self_test_s = req.timeout_self_test_s.unwrap_or(120).clamp(10, 1800);
     let tunggu_siap_detik = req.tunggu_siap_detik.unwrap_or(25).min(60);
     let kirim_ulang_maks = req.kirim_ulang_maks.unwrap_or(12).min(25);
+    let jendela_ack = req.jendela_ack.unwrap_or(JENDELA_DEFAULT).min(JENDELA_MAKS) as usize;
 
     let kampanye_id: i64 = sqlx::query_scalar(
         "INSERT INTO kampanye_ota(versi, ukuran_potongan, jumlah_potongan, allow_downgrade, min_fw_version_code, timeout_unduh_s, timeout_self_test_s) \
@@ -980,10 +1379,42 @@ async fn post_ota_kampanye(
         let (client, mut eventloop) = AsyncClient::new(opts, 64);
         let selesai = Arc::new(AtomicBool::new(false));
         let selesai_ev = Arc::clone(&selesai);
+
+        // Saluran ACK per perangkat (hanya untuk mode jendela)
+        let mut pengirim_ack: HashMap<String, mpsc::UnboundedSender<AckPotongan>> = HashMap::new();
+        let mut penerima_ack: HashMap<String, mpsc::UnboundedReceiver<AckPotongan>> = HashMap::new();
+        if jendela_ack > 0 {
+            for dev in &devs_bg {
+                let (tx, rx) = mpsc::unbounded_channel();
+                pengirim_ack.insert(dev.clone(), tx);
+                penerima_ack.insert(dev.clone(), rx);
+            }
+        }
+        let tenant_ev = st_bg.tenant.clone();
+        let cid_ev = cid_bg.clone();
+
         tokio::spawn(async move {
             let mut err_cnt = 0u8;
             while !selesai_ev.load(Ordering::Relaxed) {
                 match eventloop.poll().await {
+                    Ok(Event::Incoming(Packet::Publish(p))) => {
+                        err_cnt = 0;
+                        if let Some((dev, ack)) = urai_ack(&p.topic, &p.payload, &tenant_ev, &cid_ev) {
+                            if let Some(tx) = pengirim_ack.get(&dev) {
+                                let _ = tx.send(ack);
+                            }
+                        }
+                    }
+                    Ok(Event::Incoming(Packet::SubAck(s))) => {
+                        err_cnt = 0;
+                        if s
+                            .return_codes
+                            .iter()
+                            .any(|c| matches!(c, SubscribeReasonCode::Failure))
+                        {
+                            eprintln!("dasbor-ota-{kampanye_id}: langganan ota/ack ditolak broker, ACK dibaca dari basis data");
+                        }
+                    }
                     Ok(_) => err_cnt = 0,
                     Err(e) => {
                         err_cnt += 1;
@@ -996,6 +1427,15 @@ async fn post_ota_kampanye(
                 }
             }
         });
+
+        if jendela_ack > 0 {
+            for dev in &devs_bg {
+                let topik_ack = format!("iot5/{}/{}/ota/ack", st_bg.tenant, dev);
+                if let Err(e) = client.subscribe(topik_ack, QoS::AtLeastOnce).await {
+                    eprintln!("dasbor-ota-{kampanye_id}: gagal berlangganan ota/ack {dev}: {e}");
+                }
+            }
+        }
 
         sleep(Duration::from_millis(800)).await;
 
@@ -1073,7 +1513,41 @@ async fn post_ota_kampanye(
             selesai.store(true, Ordering::Relaxed);
             return;
         }
-        if !devs_bg.iter().all(|d| sudah_lewat_unduh(st_map.get(d))) {
+        if jendela_ack > 0 && !devs_bg.iter().all(|d| sudah_lewat_unduh(st_map.get(d))) {
+            // Mode flow control: tiap perangkat punya jendela ACK sendiri dan berjalan paralel
+            eprintln!(
+                "dasbor-ota-{kampanye_id}: kirim {jumlah_potongan} potongan dengan jendela ACK={jendela_ack}, jeda={jeda_ms}ms"
+            );
+            let ctx = Arc::new(KonteksJendela {
+                client: client.clone(),
+                pool: st_bg.pool.clone(),
+                tenant: st_bg.tenant.clone(),
+                cid: cid_bg.clone(),
+                kampanye_id,
+                bytes: Arc::new(bytes),
+                ukuran_potongan,
+                jumlah_potongan,
+                jendela: jendela_ack,
+                jeda_ms,
+                deadline,
+            });
+            let mut tugas = tokio::task::JoinSet::new();
+            for dev in &devs_bg {
+                if sudah_lewat_unduh(st_map.get(dev)) {
+                    continue;
+                }
+                if let Some(rx) = penerima_ack.remove(dev) {
+                    let ctx = Arc::clone(&ctx);
+                    let dev = dev.clone();
+                    tugas.spawn(async move { kirim_berjendela(ctx, dev, rx).await });
+                }
+            }
+            while let Some(r) = tugas.join_next().await {
+                if let Err(e) = r {
+                    eprintln!("dasbor-ota-{kampanye_id}: tugas kirim berjendela gagal: {e}");
+                }
+            }
+        } else if !devs_bg.iter().all(|d| sudah_lewat_unduh(st_map.get(d))) {
             let chunks: Vec<&[u8]> = bytes.chunks(ukuran_potongan).collect();
             for (idx, chunk) in chunks.iter().enumerate() {
                 if idx > 0 && idx % 16 == 0 {
@@ -1235,6 +1709,233 @@ async fn post_ota_kampanye(
         "kampanye_id": kampanye_id,
         "campaign_id": campaign_id,
         "versi": req.versi,
-        "jumlah_potongan": jumlah_potongan
+        "jumlah_potongan": jumlah_potongan,
+        "jendela_ack": jendela_ack
     })))
+}
+
+#[cfg(test)]
+mod uji {
+    use super::*;
+    use sqlx::postgres::PgPoolOptions;
+    use std::sync::{atomic::AtomicUsize, Mutex};
+
+    #[test]
+    fn urai_ack_menyaring_topik_dan_kampanye() {
+        let ok = br#"{"campaign_id":"ota-000001","seq":7,"diterima":true,"chunk_hash_cocok":true}"#;
+        let (dev, a) = urai_ack("iot5/uji/g00-b02/ota/ack", ok, "uji", "ota-000001").unwrap();
+        assert_eq!(dev, "g00-b02");
+        assert_eq!(a.seq, 7);
+        assert!(a.ok);
+
+        let nak = br#"{"campaign_id":"ota-000001","seq":3,"diterima":true,"chunk_hash_cocok":false}"#;
+        assert!(!urai_ack("iot5/uji/g00-b02/ota/ack", nak, "uji", "ota-000001").unwrap().1.ok);
+
+        assert!(urai_ack("iot5/uji/g00-b02/ota/ack", ok, "uji", "ota-000002").is_none());
+        assert!(urai_ack("iot5/lain/g00-b02/ota/ack", ok, "uji", "ota-000001").is_none());
+        assert!(urai_ack("iot5/uji/g00-b02/ota/status", ok, "uji", "ota-000001").is_none());
+        assert!(urai_ack("iot5/uji/g00-b02/ota/ack", b"bukan json", "uji", "ota-000001").is_none());
+        let neg = br#"{"campaign_id":"ota-000001","seq":-1,"diterima":true,"chunk_hash_cocok":true}"#;
+        assert!(urai_ack("iot5/uji/g00-b02/ota/ack", neg, "uji", "ota-000001").is_none());
+    }
+
+    #[test]
+    fn status_jendela_mendahulukan_kirim_ulang_dan_tidak_hitung_ganda() {
+        let t = Instant::now();
+        let mut s = StatusJendela::baru(6, 2);
+        s.cwnd = 1;
+
+        assert_eq!(s.ambil_berikut(), Some(0));
+        s.coba[0] = 1;
+        s.di_udara.insert(0, t);
+        s.akui(0, t, true);
+        assert_eq!(s.cwnd, 2, "jendela tumbuh setelah satu jendela penuh terkonfirmasi");
+        assert_eq!(s.sisa, 5);
+
+        assert_eq!(s.ambil_berikut(), Some(1));
+        s.di_udara.insert(1, t);
+        assert_eq!(s.ambil_berikut(), Some(2));
+        s.di_udara.insert(2, t);
+        s.tolak(1);
+        assert_eq!(s.ambil_berikut(), Some(1), "potongan NAK dikirim ulang lebih dulu");
+
+        s.akui(2, t, true);
+        s.akui(2, t, true);
+        assert_eq!(s.sisa, 4, "ACK duplikat QoS 1 tidak dihitung dua kali");
+
+        s.akui(5, t, false); // ACK dari jalur basis data untuk potongan yang belum dikirim
+        s.di_udara.insert(1, t);
+        s.akui(1, t, true);
+        assert!(s.cwnd <= 2, "jendela tidak pernah melebihi batas");
+        assert_eq!(s.ambil_berikut(), Some(3));
+        assert_eq!(s.ambil_berikut(), Some(4));
+        assert_eq!(s.ambil_berikut(), None, "potongan yang sudah diakui dilewati");
+        assert_eq!(s.sisa, 2);
+    }
+
+    #[test]
+    fn rto_adaptif_tetap_dalam_batas() {
+        let mut r = PenaksirRtt::baru();
+        assert_eq!(r.rto, RTO_AWAL);
+        for _ in 0..20 {
+            r.sampel(Duration::from_millis(50));
+        }
+        assert_eq!(r.rto, RTO_MIN);
+        for _ in 0..30 {
+            r.sampel(Duration::from_secs(5));
+        }
+        assert!(r.rto > Duration::from_secs(5) && r.rto <= RTO_MAKS);
+        for _ in 0..10 {
+            r.mundur();
+        }
+        assert_eq!(r.rto, RTO_MAKS);
+    }
+
+    /// Simulasi ujung ke ujung melalui broker MQTT lokal tanpa autentikasi
+    /// (default 127.0.0.1:1883; ubah lewat UJI_MQTT_HOST / UJI_MQTT_PORT).
+    /// Perangkat tiruan memproses potongan secara lambat, membuang beberapa potongan
+    /// sekali, dan mengirim satu NAK. Diperiksa: biner utuh, antrean perangkat <= jendela.
+    /// Jalankan: cargo test -p dasbor -- --ignored --nocapture
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore]
+    async fn e2e_jendela_ack_dengan_broker_lokal() {
+        let host = std::env::var("UJI_MQTT_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+        let port: u16 = std::env::var("UJI_MQTT_PORT")
+            .ok()
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(1883);
+        let pid = std::process::id();
+        let tenant = "ujijendela".to_string();
+        let dev = "sim-01".to_string();
+        let cid = format!("ota-uji-{pid}");
+        let jendela = 4usize;
+        let ukuran = 256usize;
+        let bytes: Vec<u8> = (0..ukuran * 60 + 100).map(|i| (i * 31 % 251) as u8).collect();
+        let n = bytes.len().div_ceil(ukuran);
+        let dibuang_sekali: HashSet<usize> = [10, 30, 31].into_iter().collect();
+        let nak_sekali = 5usize;
+
+        // --- Perangkat tiruan ---
+        let mut o = MqttOptions::new(format!("sim-perangkat-{pid}"), &host, port);
+        o.set_max_packet_size(64 * 1024, 64 * 1024)
+            .set_keep_alive(Duration::from_secs(30));
+        let (dcli, mut dev_loop) = AsyncClient::new(o, 256);
+        dcli.subscribe(format!("iot5/{tenant}/{dev}/ota/chunk"), QoS::AtLeastOnce)
+            .await
+            .unwrap();
+        let (tx_chunk, mut rx_chunk) = mpsc::unbounded_channel::<Value>();
+        let antre = Arc::new(AtomicUsize::new(0));
+        let antre_maks = Arc::new(AtomicUsize::new(0));
+        {
+            let antre = Arc::clone(&antre);
+            let antre_maks = Arc::clone(&antre_maks);
+            tokio::spawn(async move {
+                loop {
+                    match dev_loop.poll().await {
+                        Ok(Event::Incoming(Packet::Publish(p))) => {
+                            if let Ok(v) = serde_json::from_slice::<Value>(&p.payload) {
+                                let q = antre.fetch_add(1, Ordering::SeqCst) + 1;
+                                antre_maks.fetch_max(q, Ordering::SeqCst);
+                                let _ = tx_chunk.send(v);
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(e) => panic!("broker uji tidak terjangkau: {e}"),
+                    }
+                }
+            });
+        }
+        let diterima: Arc<Mutex<HashMap<usize, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
+        {
+            let dcli = dcli.clone();
+            let diterima = Arc::clone(&diterima);
+            let antre = Arc::clone(&antre);
+            let (tenant, dev, cid) = (tenant.clone(), dev.clone(), cid.clone());
+            tokio::spawn(async move {
+                let mut sudah_buang = HashSet::new();
+                let mut sudah_nak = false;
+                while let Some(v) = rx_chunk.recv().await {
+                    sleep(Duration::from_millis(30)).await; // tulis Flash yang lambat
+                    antre.fetch_sub(1, Ordering::SeqCst);
+                    let seq = v["seq"].as_u64().unwrap() as usize;
+                    if dibuang_sekali.contains(&seq) && sudah_buang.insert(seq) {
+                        continue; // potongan hilang, tanpa ACK
+                    }
+                    let data = B64.decode(v["data"].as_str().unwrap()).unwrap();
+                    let mut hash_ok = hex::encode(Sha256::digest(&data)) == v["chunk_sha256"].as_str().unwrap();
+                    if seq == nak_sekali && !sudah_nak {
+                        sudah_nak = true;
+                        hash_ok = false;
+                    }
+                    if hash_ok {
+                        diterima.lock().unwrap().insert(seq, data);
+                    }
+                    let ack = json!({"campaign_id": cid, "seq": seq, "diterima": true, "chunk_hash_cocok": hash_ok});
+                    let _ = dcli
+                        .publish(format!("iot5/{tenant}/{dev}/ota/ack"), QoS::AtLeastOnce, false, ack.to_string())
+                        .await;
+                }
+            });
+        }
+
+        // --- Sisi peladen (jalur yang sama dengan post_ota_kampanye) ---
+        let mut so = MqttOptions::new(format!("sim-peladen-{pid}"), &host, port);
+        so.set_max_packet_size(64 * 1024, 64 * 1024)
+            .set_keep_alive(Duration::from_secs(30))
+            .set_inflight(50);
+        let (scli, mut srv_loop) = AsyncClient::new(so, 64);
+        let (tx_ack, rx_ack) = mpsc::unbounded_channel();
+        {
+            let (tenant, cid) = (tenant.clone(), cid.clone());
+            tokio::spawn(async move {
+                loop {
+                    match srv_loop.poll().await {
+                        Ok(Event::Incoming(Packet::Publish(p))) => {
+                            if let Some((_, a)) = urai_ack(&p.topic, &p.payload, &tenant, &cid) {
+                                let _ = tx_ack.send(a);
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(e) => panic!("broker uji tidak terjangkau: {e}"),
+                    }
+                }
+            });
+        }
+        scli.subscribe(format!("iot5/{tenant}/{dev}/ota/ack"), QoS::AtLeastOnce)
+            .await
+            .unwrap();
+        sleep(Duration::from_millis(700)).await;
+
+        // Basis data sengaja tidak terjangkau: pemeriksaan status gagal lunak
+        let pool = PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(200))
+            .connect_lazy("postgres://uji:uji@127.0.0.1:1/uji")
+            .unwrap();
+        let ctx = Arc::new(KonteksJendela {
+            client: scli.clone(),
+            pool,
+            tenant: tenant.clone(),
+            cid: cid.clone(),
+            kampanye_id: 0,
+            bytes: Arc::new(bytes.clone()),
+            ukuran_potongan: ukuran,
+            jumlah_potongan: n as i32,
+            jendela,
+            jeda_ms: 5,
+            deadline: Instant::now() + Duration::from_secs(90),
+        });
+        let mulai = Instant::now();
+        let hasil = kirim_berjendela(ctx, dev.clone(), rx_ack).await;
+        let durasi = mulai.elapsed();
+        assert!(matches!(hasil, HasilJendela::Lengkap), "hasil: {hasil:?}");
+
+        sleep(Duration::from_millis(300)).await;
+        let d = diterima.lock().unwrap();
+        assert_eq!(d.len(), n, "semua potongan harus diterima perangkat");
+        let rakit: Vec<u8> = (0..n).flat_map(|i| d[&i].clone()).collect();
+        assert_eq!(rakit, bytes, "biner rakitan perangkat harus identik");
+        let maks = antre_maks.load(Ordering::SeqCst);
+        eprintln!("uji jendela: {n} potongan, antrean perangkat maks={maks}, durasi={:.1}s", durasi.as_secs_f64());
+        assert!(maks <= jendela, "antrean perangkat {maks} melebihi jendela {jendela}");
+    }
 }
