@@ -2,7 +2,7 @@
 
 Repositori implementasi **Kelas 5C** untuk tugas kolaboratif mata kuliah Teknologi IoT: broker MQTT Mosquitto ber-ACL, layanan *ingestion* & validasi deklaratif Rust, basis data PostgreSQL 16, dasbor web Axum (`D1`–`D6`), peladen pembaruan OTA MQTT, firmware klien uji ESP32-S3 (`app0`/`app1` OTA & SNTP), serta rantai pembangkit laporan PDF otomatis.
 
-> **Ringkasan Status Terkini:** Lihat [Status Proyek & Rencana Lanjutan](STATUS-PROYEK.md) untuk posisi terbaru proyek (termasuk produksi Railway, uji OTA Railway `ota-ack-retry-v5`, progres awal integrasi `g00-b02`, dan daftar tahap yang kurang), serta [Penjelasan Alur Sistem Lengkap](dok/penjelasan-sistem.md) untuk panduan belajar dan presentasi dari awal hingga akhir.
+> **Ringkasan Status Terkini:** Lihat [Status Proyek & Rencana Lanjutan](STATUS-PROYEK.md) untuk posisi terbaru proyek (termasuk produksi Railway, uji OTA Railway `ota-ack-retry-v5` dan flow control `ota-ack-window-v6`, progres awal integrasi `g00-b02`, dan daftar tahap yang kurang), serta [Penjelasan Alur Sistem Lengkap](dok/penjelasan-sistem.md) untuk panduan belajar dan presentasi dari awal hingga akhir.
 
 ---
 
@@ -67,7 +67,7 @@ C:\Python314\python.exe alat\uji_esp32_hw_ota.py
 C:\Python314\python.exe alat\uji_keamanan_laporan.py
 ```
 
-> **Deploy Online (Railway):** Panduan langkah demi langkah untuk menjalankan 4 layanan (`Postgres`, `mosquitto` + TCP Proxy, `ingestion`, `dasbor`) di Railway tersedia pada [`DEPLOY_RAILWAY.md`](DEPLOY_RAILWAY.md). Dasbor produksi antarmuka *Light Bento* tayang di https://iot5c-platform-production.up.railway.app, dengan broker MQTT TCP Proxy `mqtt://roundhouse.proxy.rlwy.net:43571` (`allow_anonymous false`, tenant `uji`) dan uji E2E OTA Railway pada peladen `ota-ack-retry-v5` telah terverifikasi.
+> **Deploy Online (Railway):** Panduan langkah demi langkah untuk menjalankan 4 layanan (`Postgres`, `mosquitto` + TCP Proxy, `ingestion`, `dasbor`) di Railway tersedia pada [`DEPLOY_RAILWAY.md`](DEPLOY_RAILWAY.md). Dasbor produksi antarmuka *Light Bento* tayang di https://iot5c-platform-production.up.railway.app, dengan broker MQTT TCP Proxy `mqtt://roundhouse.proxy.rlwy.net:43571` (`allow_anonymous false`, tenant `uji`) dan uji E2E OTA Railway telah terverifikasi pada peladen `ota-ack-retry-v5` maupun peladen aktif saat ini `ota-ack-window-v6` (flow control berbasis ACK, `ota-000018`: `1005/1005` potongan, 0 duplikat).
 
 ---
 
@@ -108,7 +108,8 @@ Seluruh angka pada [`hasil/laporan_20261217.pdf`](hasil/laporan_20261217.pdf) da
 | Tabel 6 (`tabel_pembandingan.tex`) & Bagian 7 Uji Hipotesis | `hasil/dat/inferensi_sampel.dat`, `hasil/stat.json` | `tools/statistik.py`, `tools/bangkit_nilai.py` |
 | Uji Perangkat Keras ESP32-S3 (`T-OTS-01`, `CONFIRMED`, `versi_turun`, `ROLLED_BACK`) | `hasil/bukti_esp32_hardware.log`, `hasil/serial_esp32_ota_e2e.log`, `hasil/registri_firmware.csv` | `alat/firmware_uji_5c/firmware_uji_5c.ino`, `alat/uji_esp32_hw_ota.py` |
 | Uji E2E OTA Railway (`ota-ack-retry-v5`, `g00-b01`) | `hasil/bukti_ota_railway_5c.log`, `hasil/bukti_ota_railway_5c_20261219.log` | Peladen Railway `dasbor` + papan fisik `g00-b01` |
-| Bukti Percobaan Integrasi Kelas 5A (`g00-b02` di Railway) | `hasil/bukti_integrasi_I3_ota_5a.log`, `hasil/bukti_integrasi_I3_ota_5a_v5.log`, `hasil/bukti_integrasi_I3_ota_5a_jeda480.log`, `hasil/bukti_integrasi_I3_ota_5a_b6_jeda480.log` | Broker/dasbor Railway + papan Kelas 5A `g00-b02` |
+| Uji Flow Control OTA Railway (`ota-ack-window-v6`, `g00-b01`) | `hasil/bukti_ota_railway_window_v6_b01.log`, `hasil/serial_ota_railway_window_v6_b01.log` | Peladen Railway `dasbor` + papan fisik `g00-b01`; uji simulasi `cargo test -p dasbor -- --ignored` |
+| Bukti Percobaan Integrasi Kelas 5A (`g00-b02` di Railway) | `hasil/bukti_integrasi_I3_ota_5a.log`, `hasil/bukti_integrasi_I3_ota_5a_v5.log`, `hasil/bukti_integrasi_I3_ota_5a_jeda480.log`, `hasil/bukti_integrasi_I3_ota_5a_b6_jeda480.log`, `hasil/bukti_integrasi_I3_ota_5a_window_v6.log` | Broker/dasbor Railway + papan Kelas 5A `g00-b02` |
 | Tangkapan Antarmuka Dasbor `D1–D6` | `dok/tangkapan_dasbor/dasbor_d1_d3.png`, `dasbor_d5_d6.png`, `dasbor_d4_ota.png` | `dasbor.exe` + `dasbor_web/` |
 | Tabel C.2 & C.3 (`dok/laporan.pdf`) | `hasil/surat_mati_contoh.csv`, `hasil/bukti_*.log` | `alat/uji_*.py` |
 
@@ -118,8 +119,8 @@ Seluruh angka pada [`hasil/laporan_20261217.pdf`](hasil/laporan_20261217.pdf) da
 
 1. **Pembacaan larik sensor gas ADC eksternal nyata (mode langsung):** papan fisik ESP32-S3 `g00-b01` yang diuji berstatus polos (suhu internal *chip* dan TinyML *replay*), sedangkan papan Kelas 5A `g00-b02` baru mengirim mode *replay*.
 2. **Uji hipotesis antarperangkat fisik (`T-STA-03`):** skrip `laporan_otomatis/tools/statistik.py` (Mann–Whitney U, Kruskal–Wallis, autokorelasi lag-1, *bootstrap* CI 95%, Bonferroni) sudah siap, namun belum tersedia dua papan fisik berfirmware identik yang masing-masing memenuhi syarat minimal 3 sampel non-sintetis.
-3. **Pembekuan kontrak M2 dan 6 sesi integrasi lintas kelas (`I1`–`I6`):** papan 1 Kelas 5A (`g00-b02`) sudah terhubung stabil ke Railway untuk telemetri (`17.913` pesan diterima, `0` ditolak, `0` surat mati, mode *replay*), tetapi masih menunggu pembekuan 2 medan `[ISI]` pada [`kontrak/kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) (baris 38 & 40), perubahan status draf kontrak MQTT dan OTA menjadi final, penuntasan `I3` (uji `ota-000015` pada `jeda_ms=480` mencapai `306/1586` sebelum putus MQTT singkat; akar masalah: tanpa *resubscribe* saat *reconnect* dan lonjakan +31 duplikat QoS 1), koneksi papan kedua `g00-b03`, pembacaan mode langsung minimal 30 menit (`I2`), sesi `I4`–`I6`, serta berita acara integrasi.
-4. **Tangkapan layar dasbor baru & bangun ulang PDF periodik IEEE:** 3 tangkapan layar pada `dok/tangkapan_dasbor/` masih menampilkan antarmuka gelap lama (perlu diperbarui dari tampilan *Light Bento*), dan `hasil/laporan_20261217.pdf` perlu dibangkitkan ulang memakai templat IEEE terbaru saat layanan lokal aktif.
+3. **Pembekuan kontrak M2 dan 6 sesi integrasi lintas kelas (`I1`–`I6`):** papan 1 Kelas 5A (`g00-b02`) sudah terhubung stabil ke Railway untuk telemetri (`17.913` pesan diterima, `0` ditolak, `0` surat mati, mode *replay*), tetapi masih menunggu pembekuan 2 medan `[ISI]` pada [`kontrak/kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) (baris 38 & 40), perubahan status draf kontrak MQTT dan OTA menjadi final, penuntasan `I3` (uji `ota-000015` pada `jeda_ms=480` mencapai `306/1586` sebelum putus MQTT singkat; akar masalah: tanpa *resubscribe* saat *reconnect* dan lonjakan +31 duplikat QoS 1; flow control sisi 5C sudah aktif di `ota-ack-window-v6`, perbaikan firmware 5A dirinci pada [panduan integrasi bagian 4A](kontrak/panduan_integrasi_kelas_5a.md)), koneksi papan kedua `g00-b03`, pembacaan mode langsung minimal 30 menit (`I2`), sesi `I4`–`I6`, serta berita acara integrasi.
+4. **Bangun ulang PDF periodik IEEE:** `hasil/laporan_20261217.pdf` perlu dibangkitkan ulang memakai templat IEEE terbaru saat layanan lokal aktif (ketiga tangkapan dasbor *Light Bento* sudah diperbarui).
 5. **Tanda tangan lembar integritas:** identitas kelompok, NIM, dan rincian peran telah lengkap; tanda tangan fisik/digital pada halaman Pernyataan Integritas [`dok/laporan.pdf`](dok/laporan.pdf) perlu dibubuhkan sebelum penyerahan arsip akhir.
 
 Rincian langkah lanjutan yang terurut tersedia pada [`STATUS-PROYEK.md`](STATUS-PROYEK.md).
@@ -132,7 +133,7 @@ Rincian langkah lanjutan yang terurut tersedia pada [`STATUS-PROYEK.md`](STATUS-
 |---|---|
 | Cakupan inferensi sensor gas nyata (mode langsung, Bagian 4) | Pengujian papan `g00-b01` menggunakan papan polos tanpa modul larik sensor gas eksternal (`TGS26xx`/`MQxxx`), dan papan `g00-b02` Kelas 5A sejauh ini baru mengirim mode *replay*. |
 | Pembandingan antarperangkat fisik (`T-STA-03`) | Belum tersedia dua papan fisik berfirmware identik yang masing-masing menyuplai minimal 3 sampel non-sintetis pada kondisi pengujian setara. |
-| Integrasi lintas kelas (`I1`–`I6`) | Koneksi `g00-b02` di Railway tercatat (`17.913` diterima, `0` surat mati), dan `I3` sudah diuji hingga `306/1586` (`ota-000015`), namun pembekuan 2 kolom `[ISI]` kontrak M2, perbaikan *resubscribe* / *flow control* OTA `g00-b02`, koneksi `g00-b03`, mode langsung, sesi `I4`–`I6`, dan seluruh berita acara integrasi belum diselesaikan. |
+| Integrasi lintas kelas (`I1`–`I6`) | Koneksi `g00-b02` di Railway tercatat (`17.913` diterima, `0` surat mati), dan `I3` sudah diuji hingga `306/1586` (`ota-000015`), namun pembekuan 2 kolom `[ISI]` kontrak M2, perbaikan *resubscribe* OTA pada firmware `g00-b02` (flow control sisi 5C sudah aktif), koneksi `g00-b03`, mode langsung, sesi `I4`–`I6`, dan seluruh berita acara integrasi belum diselesaikan. |
 
 ---
 

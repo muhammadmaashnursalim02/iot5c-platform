@@ -13,7 +13,7 @@ Dokumen ini menjelaskan seluruh alur kerja proyek **Platform IoT Kelas 5C** dari
   - **Felix Reinaldy Togarma** (2042241070) — Fokus Teori
 - **Institusi:** Departemen Teknik Instrumentasi, Fakultas Vokasi, Institut Teknologi Sepuluh Nopember
 - **Alamat Dasbor Online:** https://iot5c-platform-production.up.railway.app
-- **Commit Terakhir di GitHub:** `58e3e25` (cabang `main`)
+- **Cabang GitHub:** `main` (peladen OTA aktif `ota-ack-window-v6` dari commit `c0a6819`; lihat `git log` untuk commit terbaru)
 - **Pelacak Status & Tugas Lanjutan:** [Status Proyek & Rencana Lanjutan](../STATUS-PROYEK.md)
 
 ---
@@ -99,6 +99,14 @@ Agar perangkat di lapangan dapat diperbarui tanpa kabel dan tetap aman jika *fir
 
 Uji ulang pada `19 Des 2026` kembali lulus penuh pada `g00-b01`: `ota-000012` (anti penurunan versi, **4,3 detik**) dan `ota-000013` (*rollback* otomatis `1005/1005`, **274,4 detik**, kembali daring di `1.3.0-rly` slot B). Penghitung total Railway per `2026-12-19T16:56:24Z` mencatat **25.480 diterima** (`g00-b01`: 7.567, `g00-b02`: 17.913), **0 ditolak**, **2.704 duplikat**, dan **0 surat mati**.
 
+**Flow control berbasis ACK (`ota-ack-window-v6`, aktif di Railway sejak 20 Des 2026):** peladen tidak lagi mengirim seluruh potongan sekaligus. Per papan, paling banyak **4 potongan** boleh belum dikonfirmasi `ota/ack`; potongan berikutnya baru dikirim setelah ACK masuk. Potongan tanpa ACK dikirim ulang dengan batas waktu adaptif (dihitung dari waktu bolak-balik ACK), dan jendela diperkecil saat ada kehilangan. Tujuannya agar antrean papan yang lambat (seperti `g00-b02`) tidak pernah meluap.
+
+| Kampanye Railway | Papan | Hasil |
+|---|---|---|
+| `ota-000018` | `g00-b01` | Biner `1.4.0-rly-fail` diunduh **1005/1005** dengan laju sekitar **5,6 potongan/detik**, **0 duplikat** QoS 1, gagal uji mandiri sesuai rancangan, lalu pulih ke `1.3.0-rly` slot B dalam **188,4 detik** (skenario identik pada v5: 274,4 detik). |
+| `ota-000016` | `g00-b01` | Percobaan pertama setelah broker Railway restart: papan putus koneksi 13 detik setelah unduhan mulai (3/1005). Setelah papan *boot* bersih, uji diulang sebagai `ota-000018` dan lulus. |
+| `ota-000017` | `g00-b02` | Tertahan `OFFERED`: papan tersambung ulang tanpa *reboot* dan firmware 5A belum berlangganan ulang topik OTA. Perbaikan diminta pada [panduan integrasi 5A bagian 4A](../kontrak/panduan_integrasi_kelas_5a.md). |
+
 ---
 
 ## Tahap 5 — Dasbor Web Operasional (Panel D1–D6), Desain Ulang, & Deploy Railway
@@ -136,6 +144,6 @@ Agar angka evaluasi tidak diketik manual dan dapat diaudit ulang, laporan dibang
 
 | Status | Cakupan |
 |---|---|
-| **Selesai & Terverifikasi** | **24 dari 25 butir Tabel C.2 LULUS:** broker Mosquitto ber-ACL, layanan *ingestion* & validasi Rust (`V1`–`V8`), PostgreSQL 16 + deduplikasi DDL, dasbor Axum Light Bento (`D1`–`D6`) tayang di Railway, uji fisik 1 papan ESP32-S3 lokal (SNTP, 100 inferensi TinyML *replay*, OTA sukses, tolak penurunan versi, dan *rollback* fisik), uji E2E OTA produksi Railway (`ota-ack-retry-v5`), uji keamanan & reproduktibilitas laporan, serta laporan PDF format IEEE tanpa garis bawah. |
-| **Sedang Berjalan / Parsial** | Integrasi awal lintas kelas: papan 1 Kelas 5A (`g00-b02`) sudah terhubung stabil ke Railway untuk telemetri (**17.913 pesan diterima**, **0 ditolak**, **0 surat mati**, mode *replay*, model `P3-ethylene_CO-ridge-i8-v1`). Uji OTA `I3` mencapai **`216/1586`** pada `jeda_ms=240` (`ota-000011`) dan **`306/1586`** pada `jeda_ms=480` (`ota-000015`) sebelum terputus singkat akibat lonjakan duplikat QoS 1 (+31); setelah tersambung kembali *board* tidak memanggil ulang *subscribe* OTA sampai tombol RST ditekan. |
-| **Belum / `[PERLU VERIFIKASI]`** | 1) Pembacaan larik sensor gas ADC eksternal nyata (mode langsung); 2) Uji hipotesis antarperangkat (`T-STA-03`) dengan minimal 2 papan fisik berfirmware identik; 3) Pembekuan 2 kolom `[ISI]` kontrak M2, koneksi papan kedua `g00-b03`, dan penuntasan `I1`–`I6` beserta berita acara; 4) Tugas mandiri tersisa: perbarui 3 tangkapan layar *Light Bento*, bangun ulang PDF periodik memakai templat IEEE terbaru, dan bubuhkan tanda tangan Pernyataan Integritas. Lihat rincian urutan langkah pada [Status Proyek & Rencana Lanjutan](../STATUS-PROYEK.md). |
+| **Selesai & Terverifikasi** | **24 dari 25 butir Tabel C.2 LULUS:** broker Mosquitto ber-ACL, layanan *ingestion* & validasi Rust (`V1`–`V8`), PostgreSQL 16 + deduplikasi DDL, dasbor Axum Light Bento (`D1`–`D6`) tayang di Railway, uji fisik 1 papan ESP32-S3 lokal (SNTP, 100 inferensi TinyML *replay*, OTA sukses, tolak penurunan versi, dan *rollback* fisik), uji E2E OTA produksi Railway (`ota-ack-retry-v5`, lalu `ota-ack-window-v6` dengan flow control berbasis ACK), uji keamanan & reproduktibilitas laporan, serta laporan PDF format IEEE tanpa garis bawah. |
+| **Sedang Berjalan / Parsial** | Integrasi awal lintas kelas: papan 1 Kelas 5A (`g00-b02`) sudah terhubung stabil ke Railway untuk telemetri (**17.913 pesan diterima**, **0 ditolak**, **0 surat mati**, mode *replay*, model `P3-ethylene_CO-ridge-i8-v1`). Uji OTA `I3` mencapai **`216/1586`** pada `jeda_ms=240` (`ota-000011`) dan **`306/1586`** pada `jeda_ms=480` (`ota-000015`) sebelum terputus singkat akibat lonjakan duplikat QoS 1 (+31); setelah tersambung kembali *board* tidak memanggil ulang *subscribe* OTA sampai tombol RST ditekan. Sisi 5C sudah menambahkan flow control (`ota-ack-window-v6`); yang tersisa adalah perbaikan *resubscribe* di firmware 5A (`ota-000017` masih tertahan `OFFERED`). |
+| **Belum / `[PERLU VERIFIKASI]`** | 1) Pembacaan larik sensor gas ADC eksternal nyata (mode langsung); 2) Uji hipotesis antarperangkat (`T-STA-03`) dengan minimal 2 papan fisik berfirmware identik; 3) Pembekuan 2 kolom `[ISI]` kontrak M2, koneksi papan kedua `g00-b03`, dan penuntasan `I1`–`I6` beserta berita acara; 4) Tugas mandiri tersisa: bangun ulang PDF periodik memakai templat IEEE terbaru dan bubuhkan tanda tangan Pernyataan Integritas (tangkapan layar *Light Bento* sudah diperbarui). Lihat rincian urutan langkah pada [Status Proyek & Rencana Lanjutan](../STATUS-PROYEK.md). |
