@@ -2,6 +2,8 @@
 
 Repositori implementasi **Kelas 5C** untuk tugas kolaboratif mata kuliah Teknologi IoT: broker MQTT Mosquitto ber-ACL, layanan *ingestion* & validasi deklaratif Rust, basis data PostgreSQL 16, dasbor web Axum (`D1`–`D6`), peladen pembaruan OTA MQTT, firmware klien uji ESP32-S3 (`app0`/`app1` OTA & SNTP), serta rantai pembangkit laporan PDF otomatis.
 
+> **Ringkasan Status Terkini:** Lihat [Status Proyek & Rencana Lanjutan](STATUS-PROYEK.md) untuk posisi terbaru proyek (termasuk produksi Railway, uji OTA Railway `ota-ack-retry-v5`, progres awal integrasi `g00-b02`, dan daftar tahap yang kurang), serta [Penjelasan Alur Sistem Lengkap](dok/penjelasan-sistem.md) untuk panduan belajar dan presentasi dari awal hingga akhir.
+
 ---
 
 ## 1. Identitas Kelompok & Pembagian Kerja Sebenarnya
@@ -65,7 +67,7 @@ C:\Python314\python.exe alat\uji_esp32_hw_ota.py
 C:\Python314\python.exe alat\uji_keamanan_laporan.py
 ```
 
-> **Deploy Online (Railway):** Panduan langkah demi langkah untuk menjalankan 4 layanan (`Postgres`, `mosquitto` + TCP Proxy, `ingestion`, `dasbor`) di Railway tersedia pada [`DEPLOY_RAILWAY.md`](DEPLOY_RAILWAY.md).
+> **Deploy Online (Railway):** Panduan langkah demi langkah untuk menjalankan 4 layanan (`Postgres`, `mosquitto` + TCP Proxy, `ingestion`, `dasbor`) di Railway tersedia pada [`DEPLOY_RAILWAY.md`](DEPLOY_RAILWAY.md). Dasbor produksi antarmuka *Light Bento* tayang di https://iot5c-platform-production.up.railway.app, dengan broker MQTT TCP Proxy `mqtt://roundhouse.proxy.rlwy.net:43571` (`allow_anonymous false`, tenant `uji`) dan uji E2E OTA Railway pada peladen `ota-ack-retry-v5` telah terverifikasi.
 
 ---
 
@@ -105,6 +107,8 @@ Seluruh angka pada [`hasil/laporan_20261217.pdf`](hasil/laporan_20261217.pdf) da
 | Gambar 8 (`ota_timeline.pdf`) & Tabel 5 (`tabel_ota_durasi.tex`) | `hasil/dat/ota_riwayat.dat`, `hasil/dat/ota_timeline.dat` | `tools/agregasi.py`, `tools/statistik.py`, `gnuplot/ota_timeline.gp` |
 | Tabel 6 (`tabel_pembandingan.tex`) & Bagian 7 Uji Hipotesis | `hasil/dat/inferensi_sampel.dat`, `hasil/stat.json` | `tools/statistik.py`, `tools/bangkit_nilai.py` |
 | Uji Perangkat Keras ESP32-S3 (`T-OTS-01`, `CONFIRMED`, `versi_turun`, `ROLLED_BACK`) | `hasil/bukti_esp32_hardware.log`, `hasil/serial_esp32_ota_e2e.log`, `hasil/registri_firmware.csv` | `alat/firmware_uji_5c/firmware_uji_5c.ino`, `alat/uji_esp32_hw_ota.py` |
+| Uji E2E OTA Railway (`ota-ack-retry-v5`, `g00-b01`) | `hasil/bukti_ota_railway_5c.log`, `hasil/bukti_ota_railway_5c_20261219.log` | Peladen Railway `dasbor` + papan fisik `g00-b01` |
+| Bukti Percobaan Integrasi Kelas 5A (`g00-b02` di Railway) | `hasil/bukti_integrasi_I3_ota_5a.log`, `hasil/bukti_integrasi_I3_ota_5a_v5.log`, `hasil/bukti_integrasi_I3_ota_5a_jeda480.log`, `hasil/bukti_integrasi_I3_ota_5a_b6_jeda480.log` | Broker/dasbor Railway + papan Kelas 5A `g00-b02` |
 | Tangkapan Antarmuka Dasbor `D1–D6` | `dok/tangkapan_dasbor/dasbor_d1_d3.png`, `dasbor_d5_d6.png`, `dasbor_d4_ota.png` | `dasbor.exe` + `dasbor_web/` |
 | Tabel C.2 & C.3 (`dok/laporan.pdf`) | `hasil/surat_mati_contoh.csv`, `hasil/bukti_*.log` | `alat/uji_*.py` |
 
@@ -112,10 +116,13 @@ Seluruh angka pada [`hasil/laporan_20261217.pdf`](hasil/laporan_20261217.pdf) da
 
 ## 5. Daftar Butir yang Belum Selesai (Status Terbuka)
 
-1. **Pembacaan larik sensor gas ADC eksternal nyata (`mode=live`):** papan fisik ESP32-S3 yang diuji berstatus polos, sehingga pembacaan baru mencakup sensor suhu internal chip serta inferensi TinyML acuan `replay`.
-2. **Uji hipotesis antarperangkat fisik (`T-STA-03`):** skrip `laporan_otomatis/tools/statistik.py` (Mann–Whitney U, Kruskal–Wallis, lag-1 autocorrelation, bootstrap CI 95%, Bonferroni) sudah siap, namun baru tersedia satu papan ESP32-S3 fisik sehingga syarat minimal dua perangkat dengan masing-masing >=3 sampel non-sintetis pada firmware identik belum terpenuhi.
-3. **Pembekuan kontrak M2 dan 6 sesi integrasi lintas kelas (`I1`–`I6`):** nilai `[ISI]` pada [`kontrak/kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) dan [`kontrak/kontrak_ota_v1.0.md`](kontrak/kontrak_ota_v1.0.md) menunggu koordinasi dengan pasangan Kelas 5A beserta penandatanganan `kontrak/berita_acara_integrasi_*.md`.
-4. **Tanda tangan lembar integritas:** identitas kelompok, NIM, dan rincian peran telah lengkap; tanda tangan fisik/digital pada halaman Pernyataan Integritas [`dok/laporan.tex`](dok/laporan.tex) perlu dibubuhkan sebelum penyerahan arsip akhir.
+1. **Pembacaan larik sensor gas ADC eksternal nyata (mode langsung):** papan fisik ESP32-S3 `g00-b01` yang diuji berstatus polos (suhu internal *chip* dan TinyML *replay*), sedangkan papan Kelas 5A `g00-b02` baru mengirim mode *replay*.
+2. **Uji hipotesis antarperangkat fisik (`T-STA-03`):** skrip `laporan_otomatis/tools/statistik.py` (Mann–Whitney U, Kruskal–Wallis, autokorelasi lag-1, *bootstrap* CI 95%, Bonferroni) sudah siap, namun belum tersedia dua papan fisik berfirmware identik yang masing-masing memenuhi syarat minimal 3 sampel non-sintetis.
+3. **Pembekuan kontrak M2 dan 6 sesi integrasi lintas kelas (`I1`–`I6`):** papan 1 Kelas 5A (`g00-b02`) sudah terhubung stabil ke Railway untuk telemetri (`17.913` pesan diterima, `0` ditolak, `0` surat mati, mode *replay*), tetapi masih menunggu pembekuan 2 medan `[ISI]` pada [`kontrak/kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) (baris 38 & 40), perubahan status draf kontrak MQTT dan OTA menjadi final, penuntasan `I3` (uji `ota-000015` pada `jeda_ms=480` mencapai `306/1586` sebelum putus MQTT singkat; akar masalah: tanpa *resubscribe* saat *reconnect* dan lonjakan +31 duplikat QoS 1), koneksi papan kedua `g00-b03`, pembacaan mode langsung minimal 30 menit (`I2`), sesi `I4`–`I6`, serta berita acara integrasi.
+4. **Tangkapan layar dasbor baru & bangun ulang PDF periodik IEEE:** 3 tangkapan layar pada `dok/tangkapan_dasbor/` masih menampilkan antarmuka gelap lama (perlu diperbarui dari tampilan *Light Bento*), dan `hasil/laporan_20261217.pdf` perlu dibangkitkan ulang memakai templat IEEE terbaru saat layanan lokal aktif.
+5. **Tanda tangan lembar integritas:** identitas kelompok, NIM, dan rincian peran telah lengkap; tanda tangan fisik/digital pada halaman Pernyataan Integritas [`dok/laporan.pdf`](dok/laporan.pdf) perlu dibubuhkan sebelum penyerahan arsip akhir.
+
+Rincian langkah lanjutan yang terurut tersedia pada [`STATUS-PROYEK.md`](STATUS-PROYEK.md).
 
 ---
 
@@ -123,9 +130,9 @@ Seluruh angka pada [`hasil/laporan_20261217.pdf`](hasil/laporan_20261217.pdf) da
 
 | Topik di Laporan | Alasan Verifikasi Belum Dapat Dilakukan |
 |---|---|
-| Cakupan inferensi sensor gas nyata (`mode=live`, `Section 4`) | Pengujian papan ESP32-S3 fisik menggunakan papan polos tanpa modul larik sensor gas eksternal (`TGS26xx`/`MQxxx`), sehingga yang terverifikasi di papan adalah suhu internal chip dan inferensi vektor acuan TinyML `mode=replay`. |
-| Pembandingan antarperangkat fisik (`T-STA-03`) | Baru tersedia satu unit ESP32-S3 fisik (`g00-b01`), sehingga belum dapat menguji kesetaraan distribusi latensi inferensi antar dua papan fisik berfirmware identik. |
-| Integrasi lintas kelas (`I1`–`I6`) | Sesi pengujian gabungan beserta berita acara dengan tim Kelas 5A belum dilaksanakan. |
+| Cakupan inferensi sensor gas nyata (mode langsung, Bagian 4) | Pengujian papan `g00-b01` menggunakan papan polos tanpa modul larik sensor gas eksternal (`TGS26xx`/`MQxxx`), dan papan `g00-b02` Kelas 5A sejauh ini baru mengirim mode *replay*. |
+| Pembandingan antarperangkat fisik (`T-STA-03`) | Belum tersedia dua papan fisik berfirmware identik yang masing-masing menyuplai minimal 3 sampel non-sintetis pada kondisi pengujian setara. |
+| Integrasi lintas kelas (`I1`–`I6`) | Koneksi `g00-b02` di Railway tercatat (`17.913` diterima, `0` surat mati), dan `I3` sudah diuji hingga `306/1586` (`ota-000015`), namun pembekuan 2 kolom `[ISI]` kontrak M2, perbaikan *resubscribe* / *flow control* OTA `g00-b02`, koneksi `g00-b03`, mode langsung, sesi `I4`–`I6`, dan seluruh berita acara integrasi belum diselesaikan. |
 
 ---
 
@@ -141,11 +148,12 @@ Arsip repositori ini **tidak memuat kredensial, kata sandi, token, maupun kunci 
 ## Struktur Direktori Utama (Bagian 15 Listing 15.2)
 
 - `README.md` — dokumentasi utama (tujuh butir wajib Bagian 15.2)
+- `STATUS-PROYEK.md` — pelacak posisi terkini proyek, bukti verifikasi, kekurangan terbuka, dan panduan langkah lanjutan
 - `platform/` — layanan Rust (`ingestion/`, `dasbor/`), skema validasi JSON (`skema/muatan_v1.0.json`), DDL & migrasi (`basisdata/`)
 - `broker/` — templat konfigurasi & ACL Mosquitto serta skrip pembentuk sandi lokal (`siapkan_broker.sh`)
-- `dasbor_web/` — aset antarmuka web panel `D1`–`D6`
+- `dasbor_web/` — aset antarmuka web panel `D1`–`D6` (gaya *Light Bento*)
 - `alat/` — simulator, skrip pengujian E2E (`uji_*.py`), serta firmware klien uji ESP32-S3 (`firmware_uji_5c/`)
-- `laporan_otomatis/` — kueri SQL, skrip agregasi/statistik/nilai, templat `.gp` & `.tex`, dan pembangkit satu perintah `jalankan.sh`
+- `laporan_otomatis/` — kueri SQL, skrip agregasi/statistik/nilai, templat `.gp` & `.tex` (format IEEE), dan pembangkit satu perintah `jalankan.sh`
 - `hasil/` — keluaran lokal ter-gitignore (`stat.json`, `.dat`, `.pdf`, `.csv`, `bukti_*.log`, `serial_esp32_*.log`)
-- `dok/` — sumber laporan penugasan [`laporan.tex`](dok/laporan.tex), [`referensi.bib`](dok/referensi.bib), skrip [`kompilasi.sh`](dok/kompilasi.sh), tangkapan antarmuka [`tangkapan_dasbor/`](dok/tangkapan_dasbor/), dan hasil [`laporan.pdf`](dok/laporan.pdf)
-- `kontrak/` — [`kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md) & [`kontrak_ota_v1.0.md`](kontrak/kontrak_ota_v1.0.md)
+- `dok/` — sumber laporan penugasan [`laporan.tex`](dok/laporan.tex), [`referensi.bib`](dok/referensi.bib), skrip [`kompilasi.sh`](dok/kompilasi.sh), panduan sistem [`penjelasan-sistem.md`](dok/penjelasan-sistem.md), tangkapan antarmuka [`tangkapan_dasbor/`](dok/tangkapan_dasbor/), dan hasil [`laporan.pdf`](dok/laporan.pdf)
+- `kontrak/` — [`kontrak_mqtt_v1.0.md`](kontrak/kontrak_mqtt_v1.0.md), [`kontrak_ota_v1.0.md`](kontrak/kontrak_ota_v1.0.md), dan [`panduan_integrasi_kelas_5a.md`](kontrak/panduan_integrasi_kelas_5a.md)

@@ -1,0 +1,146 @@
+# Status Proyek & Rencana Lanjutan — Platform IoT Kelas 5C (Kelompok 7)
+
+Dokumen ini menjadi acuan tunggal (*handoff*) mengenai posisi (*state*) proyek **Platform IoT Kelas 5C** saat ini, bukti verifikasi yang sudah tercatat, daftar kekurangan yang masih terbuka, serta panduan langkah berurutan untuk melanjutkan ke tahap berikutnya.
+
+- **Tanggal Pembaruan:** 19 Desember 2026 (malam)
+- **Cabang & Commit Terakhir GitHub:** `main` pada `58e3e25` (tersinkron ke `origin/main`)
+- **Dasbor & Peladen OTA Produksi (Railway):** https://iot5c-platform-production.up.railway.app
+- **Broker MQTT Publik (Railway TCP Proxy):** `mqtt://roundhouse.proxy.rlwy.net:43571` (`allow_anonymous false`, tenant `uji`)
+- **Versi Peladen OTA Aktif di Railway:** `ota-ack-retry-v5`
+- **Tautan Cepat:** [Panduan Utama Proyek (README)](README.md) | [Penjelasan Alur Sistem Lengkap](dok/penjelasan-sistem.md) | [Panduan Integrasi Kelas 5A](kontrak/panduan_integrasi_kelas_5a.md) | [Panduan Deploy Railway](DEPLOY_RAILWAY.md)
+
+---
+
+## 1. Posisi Proyek Saat Ini (Sudah Selesai & Terverifikasi)
+
+### a. Infrastruktur Lokal & Uji Fisik ESP32-S3 (`24/25` Butir Tabel C.2 Lulus)
+- **Broker & Keamanan:** Eclipse Mosquitto 2.1.4 ber-ACL dengan akses anonim dinonaktifkan serta hak akses minimum per perangkat dan akun layanan `platform5c`.
+- **Layanan Ingestion & Basis Data:** Layanan Rust (`tokio`, `rumqttc`, `sqlx`) dengan validasi deklaratif JSON Schema (`V1`–`V8`), pelacakan tiga keadaan perangkat (daring, luring terencana, luring mendadak melalui LWT dan pengawas periodik 90 detik), serta PostgreSQL 16 (11 tabel inti, deduplikasi DDL komposit, dan 5 indeks sekunder; eksekusi agregasi SQL `1555,56 ms`).
+- **Uji Perangkat Keras Lokal (`g00-b01`, port `COM6`):** Sinkronisasi waktu SNTP UTC, 100 inferensi TinyML mode *replay* pada papan ESP32-S3 polos (median `46,00 µs`, rentang `45–82 µs`), serta tiga skenario OTA lokal lintas partisi A/B:
+  - `ota-000016`: pembaruan `1.2.3` (slot A) → `1.3.0-hw` (slot B), `503/503` potongan, status **CONFIRMED** dalam ~28 detik.
+  - `ota-000017`: penolakan penurunan versi `1.2.3`, status **FAILED** (`0/503` potongan).
+  - `ota-000018`: biner uji gagal `1.4.0-failtest`, diunduh `503/503` lalu otomatis **ROLLED BACK** ke `1.3.0-hw` (slot B).
+- **Rantai Laporan Otomatis & Keamanan:** Periode pengamatan lokal `2026-12-11` s.d. `2026-12-17` menghasilkan `1.281` pesan diterima, `9` ditolak, `12` duplikat, `116` catatan surat mati, median latensi `767,65 ms`, P95 `1268,46 ms`, dan `18` kampanye OTA. Pengujian keamanan dan reproduktibilitas (`T-SEC-01..04` dan `T-REP-02`) dinyatakan lulus tanpa temuan kredensial.
+
+### b. Produksi Railway & Uji E2E OTA Railway (`hasil/bukti_ota_railway_5c.log`, 18 Des 2026)
+Seluruh tiga skenario OTA telah lulus langsung melalui jaringan internet pada peladen Railway **`ota-ack-retry-v5`** menggunakan papan fisik `g00-b01`:
+
+| Uji | Kampanye | Skenario | Hasil Terverifikasi |
+|---|---|---|---|
+| Uji 1 | `ota-000006` | Pembaruan A ke B | `1.2.3` (slot A) → `1.3.0-rly` (slot B), `1005/1005` potongan, **CONFIRMED** (`379,6` detik). |
+| Uji 2 | `ota-000007` & `ota-000008` | Anti penurunan versi | Tawaran `1.2.3` saat aktif `1.3.0-rly` ditolak, **FAILED** alasan penurunan versi (`0/1005` potongan). |
+| Uji 3 | `ota-000010` | *Rollback* otomatis | `1.4.0-rly-fail` diunduh `1005/1005`, gagal uji mandiri (`self_test_gagal` → `rollback_selesai`), **ROLLED BACK** dan pulih daring pada `1.3.0-rly` (slot B) dalam `318,4` detik. |
+
+Penghitung total Railway per `2026-12-18T09:40:13Z`: **`15.785` diterima** (`g00-b01`: `5.133`, `g00-b02`: `10.652`), **`0` ditolak**, **`1.854` duplikat**, dan **`0` surat mati**.
+
+### c. Desain Ulang Dasbor Web Light Bento (Commit `e14763d`)
+- Antarmuka pada [dasbor web](dasbor_web/) (`index.html`, `style.css`, `app.js`, serta 7 aset PNG di [folder aset](dasbor_web/assets/)) telah diperbarui ke gaya *Light Bento* dengan teks natural Bahasa Indonesia (bebas garis bawah dan garis hubung kaku).
+- Keenam panel operasional (`D1`–`D6`) telah diverifikasi di peramban dan tayang langsung di Railway.
+
+### d. Laporan Format Jurnal IEEE Dua Kolom (Commit `58e3e25`)
+- [Laporan utama PDF](dok/laporan.pdf) (8 halaman, disusun dari [dok/laporan.tex](dok/laporan.tex)) telah diformat ke tata letak IEEE dua kolom dengan 0 galat, 0 peringatan *overfull*, bebas garis bawah pada narasi maupun tabel, serta Lampiran A satu kolom penuh.
+- [Templat laporan otomatis](laporan_otomatis/templat/laporan.tex) telah diselaraskan ke tata letak IEEE dua kolom (4 halaman uji kompilasi bersih).
+- Skrip grafik [alasan penolakan](laporan_otomatis/gnuplot/alasan_penolakan.gp) dan [sebaran inferensi](laporan_otomatis/gnuplot/inferensi_sebaran.gp) membersihkan garis bawah saat dirender tanpa mengubah berkas data sumber maupun hash statistik.
+
+### e. Uji Ulang Produksi Railway & Progres Integrasi Lintas Kelas 5A–5C (19 Des 2026)
+- **Uji ulang `g00-b01` (Kelas 5C) di Railway `ota-ack-retry-v5` — Lulus ([bukti_ota_railway_5c_20261219.log](hasil/bukti_ota_railway_5c_20261219.log)):**
+  - `ota-000012` (anti penurunan versi `1.3.0-rly` → `1.2.3`): **LULUS** dalam **4,3 detik** (`FAILED`, `versi_turun`, `0/1005` potongan).
+  - `ota-000013` (*rollback* otomatis `1.3.0-rly` → `1.4.0-rly-fail`): **LULUS** dalam **274,4 detik** (`1005/1005` potongan → `REBOOTING` → `ROLLED_BACK`, `self_test_gagal`, kembali daring sehat pada `1.3.0-rly` slot `B`).
+- **Papan 1 Kelas 5A (`g00-b02`) terhubung stabil di Railway** untuk telemetri mode *replay* setiap 2 detik (model `P3-ethylene_CO-ridge-i8-v1`, SNTP sinkron, non-sintetis, latensi inferensi sekitar `2466–3295 µs`, `0` ditolak, `0` surat mati).
+- **Penghitung total Railway per `2026-12-19T16:56:24Z`:** **`25.480` diterima** (`g00-b01`: `7.567`, `g00-b02`: `17.913`), **`0` ditolak**, **`2.704` duplikat**, dan **`0` surat mati**.
+- **Rangkuman 5 percobaan OTA `I3` pada `g00-b02` (`1.0.0` → `1.0.1`, `1586` potongan):**
+  - `ota-000001` (`75 ms`, `ota-ack-retry-v2`): `FAILED` di **`2/1586`** (`unduh_tidak_lengkap`).
+  - `ota-000002` (`ota-ack-retry-v2`, tanpa *reset*): tertahan `OFFERED` (`0/1586`).
+  - `ota-000011` (`240 ms`, `ota-ack-retry-v5`, [log](hasil/bukti_integrasi_I3_ota_5a_v5.log)): mulus **54 detik** hingga **`216/1586`**, lalu putus MQTT singkat (`offline_hilang`, duplikat naik **+7**), kembali daring `telemetri` tanpa melanjutkan OTA → `FAILED` (`unduh_tidak_lengkap`).
+  - `ota-000014` (`480 ms`, `ota-ack-retry-v5`, sebelum *reset*, [log](hasil/bukti_integrasi_I3_ota_5a_jeda480.log)): tertahan `OFFERED` (`0/1586`), dibatalkan bersih oleh server setelah 55 detik.
+  - `ota-000015` (`480 ms`, `ota-ack-retry-v5`, tepat sesudah tombol RST sesi `b6`, [log](hasil/bukti_integrasi_I3_ota_5a_b6_jeda480.log)): langsung merespons dalam **6,3 detik**, mulus **152 detik** hingga **`306/1586`** (**+42%** potongan, **2,8×** lebih lama), lalu kembali putus MQTT singkat (`offline_hilang`, duplikat QoS 1 melonjak **+31** vs **+2** saat telemetri biasa).
+- **Akar masalah yang sudah terkonfirmasi (untuk tim Kelas 5A & penyempurnaan peladen 5C):**
+  1. Setelah putus koneksi MQTT sekali saja (*reconnect* tanpa *reboot*, `alasan_state: telemetri`), *firmware* `g00-b02` berhenti merespons `ota/offer` dan tidak melanjutkan sesi unduhan sampai tombol RST ditekan (dugaan kuat: `subscribe` topik OTA tidak dipanggil ulang di dalam fungsi *reconnect*, atau *flag* OTA di RAM masih terkunci).
+  2. Lonjakan duplikat QoS 1 **+31** saat streaming potongan + `ota/ack` + telemetri tiap 2 detik menunjukkan tekanan TCP/Wi-Fi pada *board* `g00-b02`. Solusi paling bersih: (a) dari sisi **5C**, tambahkan *flow control* berbasis ACK (jendela 1–4 potongan) di `platform/dasbor/src/main.rs`; (b) dari sisi **5A**, panggil ulang `subscribe` saat *reconnect* dan jeda sementara telemetri 2 detik selama status `DOWNLOADING`.
+
+---
+
+## 2. Matriks Status Komponen & Gerbang Integrasi
+
+| Komponen / Gerbang | Status | Ringkasan Bukti / Catatan |
+|---|---|---|
+| Infrastruktur Lokal (Mosquitto, Rust, PostgreSQL) | **SELESAI** | `24/25` butir Tabel C.2 lulus; uji keamanan & reproduktibilitas lulus. |
+| Uji Fisik ESP32-S3 Lokal (`g00-b01`) | **SELESAI** | SNTP, 100 inferensi TinyML *replay*, OTA `ota-000016` s.d. `ota-000018`. |
+| Deploy & Uji E2E OTA Railway | **SELESAI** | `ota-ack-retry-v5`; `ota-000006`–`08`, `ota-000010`, serta uji ulang `ota-000012` & `ota-000013` (19 Des) lulus. |
+| Desain Ulang Dasbor Light Bento | **SELESAI** | Commit `e14763d`; panel `D1`–`D6` tayang di Railway. |
+| Laporan Format IEEE Dua Kolom | **SELESAI** | Commit `58e3e25`; `dok/laporan.pdf` (8 hlm) & templat otomatis (4 hlm). |
+| Tangkapan Layar Dasbor Baru | **BELUM** | 3 gambar di `dok/tangkapan_dasbor/` masih menampilkan antarmuka gelap lama. |
+| Bangun Ulang PDF Periodik IEEE | **BELUM** | `hasil/laporan_20261217.pdf` masih memakai hasil generasi sebelum pembaruan templat IEEE. |
+| Tanda Tangan Pernyataan Integritas | **BELUM** | Perlu tanda tangan fisik/digital 3 anggota pada halaman Pernyataan Integritas `dok/laporan.pdf`. |
+| Pembekuan Kontrak M2 | **PARSIAL** | Tersisa 2 kolom `[ISI]` di `kontrak/kontrak_mqtt_v1.0.md` (baris 38 & 40) dan status draf. |
+| Integrasi `I1` (Koneksi & Skema Awal) | **PARSIAL** | `g00-b02` lolos `0` surat mati; `g00-b03`, pembekuan kontrak, dan berita acara belum selesai. |
+| Integrasi `I2` (Telemetri Langsung ≥30 Menit) | **BELUM** | `g00-b02` baru mengirim mode *replay*; mode langsung (*live*) & `g00-b03` belum berjalan. |
+| Integrasi `I3` (OTA Sukses Papan 5A) | **PARSIAL** | Diuji hingga `306/1586` (`ota-000015`, `jeda_ms=480`); akar masalah teridentifikasi (putus MQTT + tanpa *resubscribe* saat *reconnect*). |
+| Integrasi `I4` (OTA Gagal / *Rollback* Papan 5A) | **BELUM** | Menunggu `I3` tuntas dan pengujian bersama papan Kelas 5A. |
+| Integrasi `I5` (Laporan Gabungan Sesi Integrasi) | **BELUM** | Menunggu data sesi `I2`–`I4` terkumpul penuh. |
+| Integrasi `I6` (Ketahanan Putus Koneksi & Deduplikasi) | **BELUM** | Belum dijalankan bersama Kelas 5A; berita acara belum dibuat. |
+| Pembacaan Sensor Gas Nyata (`mode=live`) | **BELUM** | Membutuhkan modul larik sensor gas ADC eksternal nyata pada papan fisik. |
+| Uji Hipotesis Antarperangkat (`T-STA-03`) | **BELUM** | Skrip statistik siap; butuh minimal 2 papan fisik berfirmware identik dengan ≥3 sampel non-sintetis per papan. |
+
+---
+
+## 3. Yang Masih Kurang & Panduan Langkah Lanjutan
+
+### Kelompok A — Bisa Dikerjakan Mandiri oleh Tim 5C Sekarang
+Langkah berikut tidak perlu menunggu Kelas 5A dan bisa diselesaikan langsung:
+
+1. **Perbarui 3 tangkapan layar dasbor Light Bento:**
+   - Buka dasbor produksi Railway (atau lokal `http://127.0.0.1:3000`).
+   - Ambil tangkapan layar bersih (tanpa bilah alamat, token, atau kredensial) untuk mengganti:
+     - `dok/tangkapan_dasbor/dasbor_d1_d3.png`
+     - `dok/tangkapan_dasbor/dasbor_d5_d6.png`
+     - `dok/tangkapan_dasbor/dasbor_d4_ota.png`
+   - Kompilasi ulang `dok/laporan.pdf` memakai `dok/kompilasi.sh` agar gambar baru masuk ke PDF.
+2. **Bangun ulang laporan periodik otomatis dengan templat IEEE baru:**
+   - Pastikan PostgreSQL 16 dan Mosquitto lokal sedang aktif.
+   - Jalankan `laporan_otomatis/jalankan.sh` agar `hasil/laporan_20261217.pdf` ikut terbit dengan tata letak IEEE dua kolom dan label grafik tanpa garis bawah.
+   - Jalankan ulang `alat/uji_keamanan_laporan.py` untuk memastikan `T-SEC-01..04` dan `T-REP-02` tetap lulus.
+3. **Bubuhkan tanda tangan Pernyataan Integritas:**
+   - Tambahkan tanda tangan fisik atau digital untuk **Muhammad Ma'ash Nursalim** (`2042241012`), **Muhammad Bintang Al Ghozali** (`2042241060`), dan **Felix Reinaldy Togarma** (`2042241070`) pada halaman Pernyataan Integritas di [dok/laporan.pdf](dok/laporan.pdf) sebelum pengumpulan akhir.
+
+### Kelompok B — Membutuhkan Koordinasi Tim Kelas 5A / Perangkat Keras Tambahan
+1. **Bekukan Kontrak M2 & Selesaikan `I1`:**
+   - Sepakati 2 nilai `[ISI]` yang masih terbuka pada [kontrak MQTT v1.0](kontrak/kontrak_mqtt_v1.0.md):
+     - Baris 38: jeda minimum pengiriman `event/alarm`.
+     - Baris 40: mode pengiriman `ota/ack` (satu per potongan atau *batch*).
+   - Ubah status *Draf* pada [kontrak MQTT v1.0](kontrak/kontrak_mqtt_v1.0.md) dan [kontrak OTA v1.0](kontrak/kontrak_ota_v1.0.md) menjadi versi beku final bersama Kelas 5A.
+   - Pastikan papan kedua **`g00-b03`** ikut terhubung ke broker Railway dan kirim pesan valid pertama tanpa surat mati.
+   - Susun dan tandatangani `kontrak/berita_acara_integrasi_I1.md`.
+2. **Selesaikan `I3` (OTA Sukses pada Papan 5A):**
+   - Dari sisi **5A**: panggil ulang `subscribe` `ota/offer` dan `ota/chunk` saat `reconnect()`, reset *flag* OTA ketika koneksi putus, dan pertimbangkan menjeda telemetri 2 detik selama `DOWNLOADING` (serta cek kekuatan sinyal Wi-Fi `g00-b02`).
+   - Dari sisi **5C**: *flow control* berbasis ACK **sudah diimplementasikan** di [main.rs](platform/dasbor/src/main.rs) (versi peladen `ota-ack-window-v6`, parameter kampanye `jendela_ack` default `4`, `0` = mode lama). Peladen kini berlangganan `ota/ack` langsung, menjaga paling banyak `jendela_ack` potongan tanpa ACK per perangkat, mengirim ulang dengan batas waktu adaptif, dan mengecilkan jendela saat ada kehilangan. Lulus uji unit dan simulasi broker lokal (`cargo test -p dasbor -- --ignored`: 61 potongan, 3 hilang + 1 NAK, antrean perangkat maks 4). **Belum dideploy ke Railway** dan belum diuji dengan papan fisik.
+   - Setelah itu, tekan RST pada `g00-b02` dan jalankan ulang kampanye biner `iot5-p3-d3_v1.0.1.bin` (`1.0.1`) hingga **CONFIRMED** dan versi `1.0.1` tampil pada panel D2; arsipkan log dan buat `kontrak/berita_acara_integrasi_I3.md`.
+3. **Selesaikan `I2` (Telemetri Mode Langsung ≥30 Menit) & `T-STA-03` (Uji Hipotesis Antarperangkat):**
+   - Jalankan `g00-b02` dan `g00-b03` secara bersamaan minimal 30 menit dengan modul sensor gas ADC eksternal nyata (mode langsung / *live*) dan versi firmware identik (minimal 2 papan fisik, ≥3 sampel non-sintetis per papan).
+   - Verifikasi keluaran uji hipotesis (*Mann–Whitney U* / *Kruskal–Wallis*, autokorelasi lag-1, *bootstrap* 95%, koreksi Bonferroni) dari `laporan_otomatis/tools/statistik.py`.
+   - Buat `kontrak/berita_acara_integrasi_I2.md`.
+4. **Selesaikan `I4` (OTA Gagal / *Rollback* Papan 5A) & `I6` (Ketahanan Putus Koneksi):**
+   - Uji skenario kegagalan/penurunan versi dan pemulihan otomatis (*rollback*) pada papan Kelas 5A (`I4`).
+   - Uji putus koneksi mendadak (LWT), *reconnect*, dan deduplikasi QoS 1 bersama Kelas 5A (`I6`).
+   - Buat `kontrak/berita_acara_integrasi_I4.md` dan `kontrak/berita_acara_integrasi_I6.md`.
+5. **Selesaikan `I5` (Laporan Gabungan) & Sinkronisasi Dokumen Akhir:**
+   - Jalankan `laporan_otomatis/jalankan.sh` untuk rentang tanggal sesi gabungan `I2`–`I4`.
+   - Perbarui angka, tabel, serta status `[PERLU VERIFIKASI]` pada [dok/laporan.tex](dok/laporan.tex), [README.md](README.md), dan dokumen ini; kompilasi ulang `dok/laporan.pdf`; terbitkan `kontrak/berita_acara_integrasi_I5.md`; lalu rapikan arsip akhir dan pastikan tidak ada kredensial yang ikut tersimpan.
+
+---
+
+## 4. Perintah Cepat Siap Pakai (Windows PowerShell)
+
+```powershell
+# 1. Kompilasi ulang laporan penugasan IEEE (dok/laporan.pdf)
+& 'C:\Program Files\Git\bin\bash.exe' dok/kompilasi.sh
+
+# 2. Bangun ulang laporan periodik otomatis (memerlukan PostgreSQL & Mosquitto lokal aktif)
+& 'C:\Program Files\Git\bin\bash.exe' laporan_otomatis/jalankan.sh 2026-12-11 2026-12-17
+
+# 3. Verifikasi ulang keamanan, reproduktibilitas, dan kebersihan kredensial (T-SEC-01..04, T-REP-02)
+C:\Python314\python.exe alat\uji_keamanan_laporan.py
+
+# 4. Periksa status repositori sebelum commit/push
+git status -s
+```
