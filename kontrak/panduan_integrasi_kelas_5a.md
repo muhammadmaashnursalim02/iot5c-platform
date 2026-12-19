@@ -203,6 +203,79 @@ Seluruh komunikasi wajib memakai pola 5 segmen: `iot5/{tenant}/{device_id}/{kate
    - Bila **lulus semua**: kunci partisi (`esp_ota_mark_app_valid_cancel_rollback`) dan kirim `CONFIRMED` (`alasan: null`).
    - Bila **salah satu gagal / timeout**: kirim `ROLLED_BACK` (`alasan: "self_test_gagal"` atau `"self_test_timeout"`), panggil *rollback* ke partisi lama (`esp_ota_mark_app_invalid_rollback_and_reboot`), lalu kirim `ROLLED_BACK` (`alasan: "rollback_selesai"`) setelah berhasil boot kembali di slot lama.
 
+> **Flow control peladen (`ota-ack-window-v6`, aktif di Railway sejak 2026-12-20):** peladen hanya mengirim paling banyak **4 potongan yang belum di-ACK** per papan. Potongan berikutnya baru dikirim setelah `ota/ack` masuk, sedangkan potongan tanpa ACK dikirim ulang (bisa tidak berurutan). Karena itu, **setiap potongan wajib dibalas satu `ota/ack`**, termasuk potongan duplikat. Tanpa ACK, unduhan akan berhenti di 4 potongan pertama.
+
+---
+
+## 4A. Wajib untuk `I3`: Berlangganan Ulang OTA Setiap Kali Tersambung Kembali
+
+### Masalah yang Ditemukan pada `g00-b02`
+
+| Kampanye | Peladen | Hasil |
+|---|---|---|
+| `ota-000011` | v5 | Unduh `216/1586`, lalu MQTT putus singkat. Setelah tersambung kembali (`alasan_state: telemetri`), papan tidak lagi menerima potongan → `FAILED` (`unduh_tidak_lengkap`). |
+| `ota-000014` | v5 | Papan sudah pernah *reconnect* sebelumnya, tawaran `ota/offer` tidak direspons sama sekali → tertahan `OFFERED`. |
+| `ota-000015` | v5 | Tepat setelah tombol RST: langsung merespons, unduh `306/1586`, lalu putus MQTT dan berhenti seperti `ota-000011`. |
+| `ota-000017` | v6 | Papan tersambung ulang otomatis setelah broker di-*restart* (tanpa reboot), tawaran tidak direspons → tertahan `OFFERED`. |
+
+Telemetri tetap masuk setelah *reconnect*, tetapi `ota/offer` dan `ota/chunk` tidak lagi diterima. Pola ini hampir pasti berarti `subscribe` OTA hanya dipanggil sekali di `setup()`, bukan setiap kali sambungan MQTT terbentuk. Bisa juga *flag* OTA di RAM masih terkunci dari sesi sebelumnya. Sebagai pembanding, papan 5C `g00-b01` yang berlangganan ulang di setiap *connect* lulus `ota-000018` pada peladen v6 (`1005/1005` potongan dalam sekitar 3 menit, `0` duplikat QoS 1).
+
+### Perbaikan yang Diminta
+
+1. **Panggil `subscribe` untuk `ota/offer` dan `ota/chunk` (QoS 1) di setiap kejadian tersambung**, bukan hanya di `setup()`. Terbitkan juga `state/online` dengan `alasan="reconnect"` di titik yang sama.
+2. **Jangan biarkan *flag* OTA terkunci.** Setelah keadaan terminal (`FAILED`, `CONFIRMED`, `ROLLED_BACK`) atau setelah unduhan melewati `timeout_unduh_s` tanpa potongan baru, panggil `esp_ota_abort()` dan kosongkan status sesi, supaya `ota/offer` berikutnya bisa diproses tanpa RST.
+3. **Bila koneksi putus di tengah `DOWNLOADING`, pertahankan sesi.** Selama `campaign_id` sama, lanjutkan menerima potongan setelah tersambung kembali. Peladen v6 otomatis mengirim ulang potongan yang belum ter-ACK begitu papan daring lagi (ditunggu hingga `90 s` tanpa ACK baru).
+4. **Ukuran *buffer* MQTT minimal `4096` byte.** Potongan `1024` byte dalam Base64 + JSON berukuran sekitar `1,5 kB`.
+5. **Opsional, disarankan:** jeda telemetri berkala selama `DOWNLOADING` agar Wi-Fi tidak berebut dengan aliran potongan.
+
+**Contoh Arduino (`PubSubClient`):**
+
+```cpp
+void hubungkanMqtt() {
+  while (!mqtt.connected()) {
+    // LWT retained QoS 1: status="offline", alasan="will"
+    if (mqtt.connect(DEVICE_ID, DEVICE_ID, MQTT_PASS, TOPIK_STATE, 1, true, PAYLOAD_WILL)) {
+      mqtt.subscribe(TOPIK_OTA_OFFER, 1);   // wajib di SETIAP connect
+      mqtt.subscribe(TOPIK_OTA_CHUNK, 1);
+      terbitkanStateOnline(sudahPernahTerhubung ? "reconnect" : "boot");
+      sudahPernahTerhubung = true;
+    } else {
+      delay(2000);
+    }
+  }
+}
+
+void setup() {
+  mqtt.setBufferSize(4096);   // potongan 1024 B base64 + JSON
+  // ...
+}
+
+void loop() {
+  if (!mqtt.connected()) hubungkanMqtt();   // jalur reconnect memakai fungsi yang sama
+  mqtt.loop();
+  periksaTimeoutUnduhOta();                 // FAILED + esp_ota_abort() + reset flag
+}
+```
+
+**Contoh ESP-IDF (`esp_mqtt_client`)**, diringkas dari firmware uji 5C [`firmware_uji_5c.ino`](../alat/firmware_uji_5c/firmware_uji_5c.ino) (`mqtt_event_handler`):
+
+```c
+case MQTT_EVENT_CONNECTED:
+    esp_mqtt_client_subscribe(ev->client, t_offer, 1);   // dipanggil ulang di setiap reconnect
+    esp_mqtt_client_subscribe(ev->client, t_chunk, 1);
+    if (!g_boot_handled) {
+        handle_post_connect_ota_and_boot();              // boot pertama: status boot + SELF_TEST bila ada
+    } else {
+        pub_state_online("online", "reconnect");
+    }
+    break;
+case MQTT_EVENT_DISCONNECTED:
+    // Jangan mengubah status OTA di sini; sesi DOWNLOADING dilanjutkan bila campaign_id sama.
+    break;
+```
+
+**Cara menguji sendiri tanpa tim 5C:** saat papan sedang mengirim telemetri, matikan *access point* Wi-Fi sekitar 30 detik lalu nyalakan kembali (atau panggil `mqtt.disconnect()` lewat perintah serial). Setelah papan muncul `online` dengan `alasan="reconnect"` di Panel D1, kabari tim 5C untuk mengirim kampanye `1.0.1`. Papan harus langsung masuk `DOWNLOADING` **tanpa menekan RST**.
+
 ---
 
 ## 5. Aturan Validasi Platform (`V1–V8`)
