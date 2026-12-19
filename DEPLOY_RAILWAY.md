@@ -29,6 +29,29 @@ Dari canvas Project Railway, klik **+ Create** → **GitHub Repo** → pilih `io
 
 *(Catatan: `.dockerignore` sudah mengecualikan berkas lokal seperti `.env`, `hasil/`, `dok/`, `platform/target/`, dan `secrets.h` sehingga build image bersih dan aman.)*
 
+### Anjuran: Atur *Watch Paths* agar Push Dokumen Tidak Me-*restart* Broker
+
+Tanpa *Watch Paths*, **setiap push ke `main` membangun ulang ketiga layanan**, termasuk `mosquitto`, walaupun yang berubah hanya dokumen. Saat broker di-*restart*, semua papan terputus lalu tersambung ulang. Ini sudah terjadi dua kali (20 Des 2026, sekitar 30 detik setelah push), dan akibatnya:
+- kampanye OTA yang sedang berjalan bisa terputus di tengah jalan (`ota-000016` berhenti di `3/1005`);
+- papan Kelas 5A `g00-b02` tidak merespons `ota/offer` lagi sampai tombol RST ditekan, karena firmware-nya belum berlangganan ulang topik OTA setelah *reconnect* (lihat [panduan integrasi 5A bagian 4A](kontrak/panduan_integrasi_kelas_5a.md)).
+
+Buka **Settings → Build → Watch Paths** di tiap layanan, lalu isi sesuai berkas yang benar-benar dipakai Dockerfile-nya:
+
+| Service | Watch Paths | Alasan |
+|---|---|---|
+| **`mosquitto`** | `/broker/**` | `broker/Dockerfile` hanya menyalin `broker/acl.conf` dan `broker/entrypoint.sh`. |
+| **`ingestion`** | `/platform/**` | `platform/Dockerfile.ingestion` menyalin seluruh `platform/` (kode Rust & `skema/muatan_v1.0.json`). |
+| **`dasbor`** | `/platform/**`<br>`/dasbor_web/**` | `platform/Dockerfile.dasbor` menyalin `platform/` dan aset web `dasbor_web/`. |
+
+Bila `.dockerignore` diubah, tambahkan juga `/.dockerignore` sementara atau picu *redeploy* manual dari Railway.
+
+Setelah diatur:
+- Push yang hanya mengubah `dok/`, `kontrak/`, `README.md`, `STATUS-PROYEK.md`, `alat/`, atau `laporan_otomatis/` **tidak memicu build apa pun**, sehingga papan tetap tersambung.
+- Perubahan peladen OTA (`platform/dasbor/`) hanya me-*redeploy* `dasbor` dan `ingestion`, dan broker tidak ikut restart. Namun kampanye OTA yang sedang berjalan tetap terhenti, karena pengirim potongan berjalan di dalam proses `dasbor`. Jangan push perubahan `platform/` atau `dasbor_web/` saat kampanye OTA sedang berlangsung.
+- Perubahan `broker/` tetap me-*restart* broker. Jadwalkan push semacam itu di luar sesi integrasi bersama Kelas 5A dan beri tahu mereka lebih dulu.
+
+Untuk memeriksa hasilnya, push perubahan kecil di `dok/` lalu pastikan tab **Deployments** ketiga layanan tidak memulai build baru dan Panel D1 tidak menampilkan `alasan: reconnect` baru.
+
 ---
 
 ## Langkah 3 — Isi Environment Variables Tiap Layanan

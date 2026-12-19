@@ -67,6 +67,11 @@ Penghitung total Railway per `2026-12-18T09:40:13Z`: **`15.785` diterima** (`g00
   - `ota-000017` (`g00-b02`, `1.0.1`): tertahan **`OFFERED`** (`0/1586`), konsisten dengan akar masalah 1 (papan tersambung ulang setelah broker restart tanpa *reboot*). Perlu RST oleh tim 5A atau perbaikan *resubscribe* di firmware mereka.
 - **Penghitung total Railway per `2026-12-19T17:58:17Z`:** **`30.622` diterima** (`g00-b01`: `8.968`, `g00-b02`: `21.654`), **`0` ditolak**, **`3.174` duplikat**.
 
+### g. Desain Presentasi PPT Platform Data (FigCraft, 20 Des 2026)
+- Berkas *editable* [PPT Platform Data 5C FigCraft](desain_dasbor/PPT_Platform_Data_5C.figcraft) (`3` frame `1920×1080`, `434` node, `0` font hilang) selaras dengan template Canva *"Salinan dari PPT IOT"* dan palet GSM (`#82A865`, `#507848`, `#365232`, `#283327`, `#1F221F`).
+- Hasil ekspor PNG siap pakai di [export ppt](desain_dasbor/export_ppt/): `3A` (Overview 4 pilar), `3B` (Menangkap & Memvalidasi: ACL, `V1`–`V8`, grafik surat mati `n=116`), dan `3C` (Menyimpan & Memantau: `11` tabel PostgreSQL 16 + `3` tangkapan layar live Railway).
+- **Laporan periodik IEEE:** [laporan 20261217 PDF](hasil/laporan_20261217.pdf) sudah dibangun ulang memakai templat IEEE dua kolom terbaru (`4` halaman, `ERR=0`, `CITE=0`, `REF=0`, `OVERFULL=0`, SHA-256 `e5401ed6...be3681b`).
+
 ---
 
 ## 2. Matriks Status Komponen & Gerbang Integrasi
@@ -79,7 +84,8 @@ Penghitung total Railway per `2026-12-18T09:40:13Z`: **`15.785` diterima** (`g00
 | Desain Ulang Dasbor Light Bento | **SELESAI** | Commit `e14763d`; panel `D1`–`D6` tayang di Railway. |
 | Laporan Format IEEE Dua Kolom | **SELESAI** | Commit `58e3e25`; `dok/laporan.pdf` (8 hlm) & templat otomatis (4 hlm). |
 | Tangkapan Layar Dasbor Baru | **SELESAI** | Ketiga gambar di `dok/tangkapan_dasbor/` sudah bergaya *Light Bento* (D1–D3 dan D4/D5–D6 diambil 20 Des dari dasbor Railway). |
-| Bangun Ulang PDF Periodik IEEE | **BELUM** | `hasil/laporan_20261217.pdf` masih memakai hasil generasi sebelum pembaruan templat IEEE. |
+| Bangun Ulang PDF Periodik IEEE | **SELESAI** | `hasil/laporan_20261217.pdf` sudah dibangun ulang (4 hlm IEEE, 0 error, 0 overfull, SHA-256 `e5401ed6...`); tinggal uji ulang `alat/uji_keamanan_laporan.py` bila diperlukan. |
+| Desain PPT Platform Data (FigCraft) | **SELESAI** | `desain_dasbor/PPT_Platform_Data_5C.figcraft` + 3 PNG (`3A`–`3C`) sesuai template Canva & GSM; sudah dimasukkan ke Canva (halaman 3–5) pada 20 Des 2026. |
 | Tanda Tangan Pernyataan Integritas | **BELUM** | Perlu tanda tangan fisik/digital 3 anggota pada halaman Pernyataan Integritas `dok/laporan.pdf`. |
 | Pembekuan Kontrak M2 | **PARSIAL** | Tersisa 2 kolom `[ISI]` di `kontrak/kontrak_mqtt_v1.0.md` (baris 38 & 40) dan status draf. |
 | Integrasi `I1` (Koneksi & Skema Awal) | **PARSIAL** | `g00-b02` lolos `0` surat mati; `g00-b03`, pembekuan kontrak, dan berita acara belum selesai. |
@@ -99,11 +105,9 @@ Penghitung total Railway per `2026-12-18T09:40:13Z`: **`15.785` diterima** (`g00
 Langkah berikut tidak perlu menunggu Kelas 5A dan bisa diselesaikan langsung:
 
 1. ~~**Perbarui 3 tangkapan layar dasbor Light Bento**~~ — **selesai 20 Des 2026.** Ketiga gambar di `dok/tangkapan_dasbor/` sudah bergaya *Light Bento* (D4 dan D5–D6 diambil tanpa bilah alamat dari dasbor Railway), dan `dok/laporan.pdf` sudah dikompilasi ulang (8 halaman, 0 error).
-2. **Bangun ulang laporan periodik otomatis dengan templat IEEE baru:**
-   - Pastikan PostgreSQL 16 dan Mosquitto lokal sedang aktif.
-   - Jalankan `laporan_otomatis/jalankan.sh` agar `hasil/laporan_20261217.pdf` ikut terbit dengan tata letak IEEE dua kolom dan label grafik tanpa garis bawah.
-   - Jalankan ulang `alat/uji_keamanan_laporan.py` untuk memastikan `T-SEC-01..04` dan `T-REP-02` tetap lulus.
-3. **Bubuhkan tanda tangan Pernyataan Integritas:**
+2. ~~**Bangun ulang laporan periodik otomatis dengan templat IEEE baru**~~ — **selesai 19 Des 2026** (`hasil/laporan_20261217.pdf` 4 halaman IEEE, `0` error, `0` overfull). Opsional sebelum pengumpulan akhir: jalankan ulang `alat/uji_keamanan_laporan.py` untuk verifikasi ulang `T-SEC-01..04` dan `T-REP-02`.
+3. ~~**Masukkan desain 3 slide Platform Data ke presentasi Canva**~~ — **selesai 20 Des 2026.** Halaman 3–5 Canva *"Salinan dari PPT IOT"* sudah berisi slide Platform Data bergaya GSM (angka langsung dari Railway, istilah disederhanakan, tanpa garis bawah); keterangan halaman `Overview` juga dirapikan. Slide `Server OTA` dan `Analitik` masih bagian rekan sekelompok.
+4. **Bubuhkan tanda tangan Pernyataan Integritas:**
    - Tambahkan tanda tangan fisik atau digital untuk **Muhammad Ma'ash Nursalim** (`2042241012`), **Muhammad Bintang Al Ghozali** (`2042241060`), dan **Felix Reinaldy Togarma** (`2042241070`) pada halaman Pernyataan Integritas di [dok/laporan.pdf](dok/laporan.pdf) sebelum pengumpulan akhir.
 
 ### Kelompok B — Membutuhkan Koordinasi Tim Kelas 5A / Perangkat Keras Tambahan
