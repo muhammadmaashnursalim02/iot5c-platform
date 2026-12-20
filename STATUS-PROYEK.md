@@ -2,12 +2,12 @@
 
 Dokumen ini menjadi acuan tunggal (*handoff*) mengenai posisi (*state*) proyek **Platform IoT Kelas 5C** saat ini, bukti verifikasi yang sudah tercatat, daftar kekurangan yang masih terbuka, serta panduan langkah berurutan untuk melanjutkan ke tahap berikutnya.
 
-- **Tanggal Pembaruan:** 20 Desember 2026 (dini hari)
+- **Tanggal Pembaruan:** 20 Desember 2026 (malam — pasca lulus `I3` & `I4` lintas kelas 5A–5C)
 - **Cabang GitHub:** `main` (peladen OTA v6 dari commit `c0a6819`; lihat `git log` untuk commit terbaru)
 - **Dasbor & Peladen OTA Produksi (Railway):** https://iot5c-platform-production.up.railway.app
 - **Broker MQTT Publik (Railway TCP Proxy):** `mqtt://roundhouse.proxy.rlwy.net:43571` (`allow_anonymous false`, tenant `uji`)
 - **Versi Peladen OTA Aktif di Railway:** `ota-ack-window-v6` (flow control berbasis ACK; sebelumnya `ota-ack-retry-v5`)
-- **Tautan Cepat:** [Panduan Utama Proyek (README)](README.md) | [Penjelasan Alur Sistem Lengkap](dok/penjelasan-sistem.md) | [Panduan Integrasi Kelas 5A](kontrak/panduan_integrasi_kelas_5a.md) | [Panduan Deploy Railway](DEPLOY_RAILWAY.md)
+- **Tautan Cepat:** [Panduan Presentasi & Kamus Dasbor](dok/panduan-presentasi.md) | [Panduan Pengujian Manual](dok/panduan-pengujian-manual.md) | [Ketentuan Firmware Kelas 5A](kontrak/ketentuan_program_firmware_5a.md) | [Panduan Utama Proyek (README)](README.md) | [Penjelasan Alur Sistem Lengkap](dok/penjelasan-sistem.md) | [Panduan Integrasi Kelas 5A](kontrak/panduan_integrasi_kelas_5a.md) | [Panduan Deploy Railway](DEPLOY_RAILWAY.md)
 
 ---
 
@@ -65,12 +65,19 @@ Penghitung total Railway per `2026-12-18T09:40:13Z`: **`15.785` diterima** (`g00
   - `ota-000018` (`g00-b01`, `1.4.0-rly-fail`): **LULUS**. `1005/1005` potongan dengan laju sekitar **5,6 potongan/detik**, **0 duplikat** QoS 1, `REBOOTING` → `SELF_TEST` → `ROLLED_BACK` (`self_test_gagal`), pulih daring pada `1.3.0-rly` slot B dalam **188,4 detik** (skenario identik `ota-000013` pada v5: 274,4 detik, **31% lebih cepat**).
   - `ota-000016` (`g00-b01`, percobaan pertama tepat setelah broker restart): papan putus koneksi 13 detik setelah `DOWNLOADING` (`3/1005`) dan baru kembali sekitar 15 menit kemudian; tertinggal `DOWNLOADING` (mandek) di D4. Penyebab pasti belum diketahui karena log serial belum direkam saat itu; setelah papan *boot* bersih uji ulang (`ota-000018`) lulus penuh.
   - `ota-000017` (`g00-b02`, `1.0.1`): tertahan **`OFFERED`** (`0/1586`), konsisten dengan akar masalah 1 (papan tersambung ulang setelah broker restart tanpa *reboot*). Perlu RST oleh tim 5A atau perbaikan *resubscribe* di firmware mereka.
-- **Penghitung total Railway per `2026-12-19T17:58:17Z`:** **`30.622` diterima** (`g00-b01`: `8.968`, `g00-b02`: `21.654`), **`0` ditolak**, **`3.174` duplikat**.
+- **Penghitung total Railway per `2026-12-20T11:10:30Z`:** **`42.200` diterima** (`g00-b01`: `9.779`, `g00-b02`: `32.421` — sedang **online** setelah *boot* `18:09 WIB`), **`0` ditolak**, **`3.184` duplikat**, dan **`0` surat mati**.
 
 ### g. Desain Presentasi PPT Platform Data (FigCraft, 20 Des 2026)
 - Berkas *editable* [PPT Platform Data 5C FigCraft](desain_dasbor/PPT_Platform_Data_5C.figcraft) (`3` frame `1920×1080`, `434` node, `0` font hilang) selaras dengan template Canva *"Salinan dari PPT IOT"* dan palet GSM (`#82A865`, `#507848`, `#365232`, `#283327`, `#1F221F`).
 - Hasil ekspor PNG siap pakai di [export ppt](desain_dasbor/export_ppt/): `3A` (Overview 4 pilar), `3B` (Menangkap & Memvalidasi: ACL, `V1`–`V8`, grafik surat mati `n=116`), dan `3C` (Menyimpan & Memantau: `11` tabel PostgreSQL 16 + `3` tangkapan layar live Railway).
 - **Laporan periodik IEEE:** [laporan 20261217 PDF](hasil/laporan_20261217.pdf) sudah dibangun ulang memakai templat IEEE dua kolom terbaru (`4` halaman, `ERR=0`, `CITE=0`, `REF=0`, `OVERFULL=0`, SHA-256 `e5401ed6...be3681b`).
+
+### h. Hasil Uji Integrasi OTA Lintas Kelas 5A–5C (20 Des 2026 Malam)
+Setelah tim Kelas 5A memperbaiki penanganan *reconnect* MQTT pada firmware `g00-b02` (berdasarkan [ketentuan_program_firmware_5a.md](kontrak/ketentuan_program_firmware_5a.md)), seluruh tiga uji OTA lintas kelas di Railway **`ota-ack-window-v6`** (`jendela_ack=4`, `1.636` potongan) berhasil:
+- **`I4` Rollback (`ota-000021`, [log](hasil/bukti_integrasi_I4_rollback_5a_window_v6_20261220.log)):** biner `iot5-p3-d3_v1.0.2-failtest-selftest.bin` (`1.674.528 B`, SHA-256 `b720dc10...`). Sempat putus MQTT **2×** (`183/1636` & `1483/1636`), lalu otomatis **`online/reconnect` dan lanjut mengunduh tanpa RST** → `VERIFYING` (`339,6 dtk`, `4,82 pot/dtk`) → `REBOOTING` → **`ROLLED_BACK` (`self_test_gagal`, `356,0 dtk`)** → terkonfirmasi kembali ke `fw=1.0.0`, Slot `A`.
+- **`I3` Upgrade Sehat (`ota-000022`, [log](hasil/bukti_integrasi_I3_confirmed_5a_window_v6_20261220.log)):** biner `iot5-p3-d3_v1.0.1.bin` (`1.674.544 B`, SHA-256 `cb9dbeb2...`). `1636/1636` potongan tanpa 1× putus, `REBOOTING` (`319,4 dtk`, `5,12 pot/dtk`), dan boot aktif stabil di **`fw=1.0.1`, Slot `B`** (`335,8 dtk`). *Temuan audit:* pada jeda polling 3 dtk pascaboot, laporan `ota/status: IDLE` menimpa baris `ota_perangkat`/CSV menjadi `IDLE` (serupa `ota-000021` yang sempat tertimpa `IDLE` / `boot_gagal_watchdog` saat kembali ke Slot `A`); perbaikan di `ingestion` untuk menjaga status terminal dicatat sebagai tindak lanjut.
+- **`I4` Anti-Downgrade (`ota-000023`, [log](hasil/bukti_integrasi_I4_downgrade_5a_window_v6_20261220.log)):** tawaran ulang `1.0.1` (`code=10001`, `allow_downgrade=false`) saat `g00-b02` aktif di `1.0.1` Slot `B` langsung ditolak **`FAILED` (`versi_turun`)**, **`0/1636` potongan**, dalam **`3,3 dtk`**.
+- **Penghitung total Railway per `2026-12-20T14:42Z` (`21:42 WIB`):** **`63.618` diterima** (`g00-b01`: `11.835`, `g00-b02`: `51.783`), **`0` ditolak**, **`3.574` duplikat**, **`0` alarm aktif**, dan **`0` surat mati**. Status firmware saat snapshot: `g00-b01` = `1.3.0-rly` Slot `B` (`online/boot`); `g00-b02` = `1.0.1` Slot `B` (`offline_hilang/will`).
 
 ---
 
@@ -88,12 +95,12 @@ Penghitung total Railway per `2026-12-18T09:40:13Z`: **`15.785` diterima** (`g00
 | Desain PPT Platform Data (FigCraft) | **SELESAI** | `desain_dasbor/PPT_Platform_Data_5C.figcraft` + 3 PNG (`3A`–`3C`) sesuai template Canva & GSM; sudah dimasukkan ke Canva (halaman 3–5) pada 20 Des 2026. |
 | Tanda Tangan Pernyataan Integritas | **BELUM** | Perlu tanda tangan fisik/digital 3 anggota pada halaman Pernyataan Integritas `dok/laporan.pdf`. |
 | Pembekuan Kontrak M2 | **PARSIAL** | Tersisa 2 kolom `[ISI]` di `kontrak/kontrak_mqtt_v1.0.md` (baris 38 & 40) dan status draf. |
-| Integrasi `I1` (Koneksi & Skema Awal) | **PARSIAL** | `g00-b02` lolos `0` surat mati; `g00-b03`, pembekuan kontrak, dan berita acara belum selesai. |
-| Integrasi `I2` (Telemetri Langsung ≥30 Menit) | **BELUM** | `g00-b02` baru mengirim mode *replay*; mode langsung (*live*) & `g00-b03` belum berjalan. |
-| Integrasi `I3` (OTA Sukses Papan 5A) | **PARSIAL** | Diuji hingga `306/1586` (`ota-000015`, `jeda_ms=480`); sisi 5C sudah flow control v6, `ota-000017` tertahan `OFFERED` menunggu perbaikan *resubscribe* firmware 5A (panduan bagian 4A) atau RST papan. |
-| Integrasi `I4` (OTA Gagal / *Rollback* Papan 5A) | **BELUM** | Menunggu `I3` tuntas dan pengujian bersama papan Kelas 5A. |
-| Integrasi `I5` (Laporan Gabungan Sesi Integrasi) | **BELUM** | Menunggu data sesi `I2`–`I4` terkumpul penuh. |
-| Integrasi `I6` (Ketahanan Putus Koneksi & Deduplikasi) | **BELUM** | Belum dijalankan bersama Kelas 5A; berita acara belum dibuat. |
+| Integrasi `I1` (Koneksi & Skema Awal) | **PARSIAL** | `g00-b02` lolos `0` surat mati (`51.783+` pesan); `g00-b03`, pembekuan kontrak M2, dan berita acara belum selesai. |
+| Integrasi `I2` (Telemetri Langsung ≥30 Menit) | **PARSIAL** | `g00-b02` sudah mengirim `51.783+` pesan mode *replay* (>30 mnt); mode langsung (*live*) & `g00-b03` belum berjalan. |
+| Integrasi `I3` (OTA Sukses Papan 5A) | **LULUS** | `ota-000022` (`1636/1636`, `5,12 pot/dtk`, 0× putus) naik dari `1.0.0` Slot `A` → **`1.0.1` Slot `B`**. Catatan audit: status `ota_perangkat`/CSV tertimpa `IDLE` pascaboot. |
+| Integrasi `I4` (OTA Gagal / *Rollback* Papan 5A) | **LULUS** | `ota-000021` (`ROLLED_BACK / self_test_gagal`, kembali ke `1.0.0` Slot `A`) & `ota-000023` (`FAILED / versi_turun`, `0/1636`, `3,3 dtk`). |
+| Integrasi `I5` (Laporan Gabungan Sesi Integrasi) | **BELUM** | Menunggu data sesi `I2` `mode=live` terkumpul penuh (bukti pipeline tersedia di `hasil/laporan_20261217.pdf`). |
+| Integrasi `I6` (Ketahanan Putus Koneksi & Deduplikasi) | **PARSIAL** | LWT `offline_hilang/will`, reconnect otomatis tanpa RST 2× saat `ota-000021`, dan deduplikasi QoS 1 (`3.574` terfilter) terbukti; berita acara belum dibuat. |
 | Pembacaan Sensor Gas Nyata (`mode=live`) | **BELUM** | Membutuhkan modul larik sensor gas ADC eksternal nyata pada papan fisik. |
 | Uji Hipotesis Antarperangkat (`T-STA-03`) | **BELUM** | Skrip statistik siap; butuh minimal 2 papan fisik berfirmware identik dengan ≥3 sampel non-sintetis per papan. |
 
