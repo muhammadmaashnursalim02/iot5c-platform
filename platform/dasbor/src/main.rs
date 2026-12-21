@@ -483,6 +483,7 @@ async fn get_inferensi(
                      THEN (muatan->>'nilai')::double precision
                 END AS nilai,
                 muatan->>'nilai_satuan' AS nilai_satuan,
+                muatan->'nilai_detail' AS nilai_detail,
                 (muatan->>'latensi_inferensi_us')::bigint AS latensi_inferensi_us
             FROM telemetri
             WHERE topik = 'telemetry/inference'
@@ -1307,7 +1308,7 @@ async fn post_ota_kampanye(
     let jeda_ms = req.jeda_ms.unwrap_or(25).clamp(5, 500);
     let allow_downgrade = req.allow_downgrade.unwrap_or(false);
     let min_fw_version_code = req.min_fw_version_code.unwrap_or(0).max(0);
-    let timeout_unduh_s = req.timeout_unduh_s.unwrap_or(300).clamp(30, 3600);
+    let timeout_unduh_s = req.timeout_unduh_s.unwrap_or(900).clamp(30, 3600);
     let timeout_self_test_s = req.timeout_self_test_s.unwrap_or(120).clamp(10, 1800);
     let tunggu_siap_detik = req.tunggu_siap_detik.unwrap_or(25).min(60);
     let kirim_ulang_maks = req.kirim_ulang_maks.unwrap_or(12).min(25);

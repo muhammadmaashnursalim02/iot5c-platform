@@ -357,6 +357,14 @@ async fn perbarui_ota(pool: &sqlx::PgPool, dev: &str, sub: &str, v: &serde_json:
             .fetch_optional(pool)
             .await?;
 
+            let terminal_lama = matches!(
+                keadaan_lama.as_deref(),
+                Some("CONFIRMED" | "FAILED" | "ROLLED_BACK")
+            );
+            if st == "IDLE" && terminal_lama {
+                return Ok(());
+            }
+
             let alasan = v
                 .get("alasan")
                 .or_else(|| v.get("error"))

@@ -93,7 +93,7 @@
           </label>
 
           <label class="synthetic-pill" title="Sertakan data uji (synthetic=true)">
-            <input type="checkbox" id="chkSynthetic" checked>
+            <input type="checkbox" id="chkSynthetic">
             <span class="chk-visual" aria-hidden="true">
               <svg viewBox="0 0 12 10" fill="none" width="10" height="8">
                 <path d="M1.5 5L4.5 8L10.5 1.5" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -388,6 +388,7 @@
                     </tbody>
                   </table>
                 </div>
+                <button type="button" id="btnEksporPenghitungCsv" class="btn-soft-full" style="margin-top:10px">Ekspor Penghitung Penerimaan CSV</button>
               </section>
 
               <section class="card">
@@ -447,6 +448,7 @@
                   </tbody>
                 </table>
               </div>
+              <button type="button" id="btnEksporSuratMatiCsv" class="btn-soft-full" style="margin-top:10px">Ekspor Surat Mati CSV</button>
               <p id="smFootnote" class="footnote">Validasi skema otomatis pada layanan ingestion.</p>
             </section>
           </div>
@@ -537,7 +539,7 @@
                 </div>
                 <div class="kpi-dots-list">
                   <div class="kpi-dot-line"><span class="dot dot-red"></span><span id="kpiOtaMandekSub1">Tidak ada kampanye tertahan</span></div>
-                  <div class="kpi-dot-line"><span class="dot dot-muted"></span><span id="kpiOtaMandekSub2">Ambang tertahan &gt; 15 menit</span></div>
+                  <div class="kpi-dot-line"><span class="dot dot-muted"></span><span id="kpiOtaMandekSub2">Ambang tertahan &gt; 60 detik</span></div>
                 </div>
                 <div class="kpi-stat-split">
                   <span id="kpiOtaMandek" class="kpi-med">0 aktif</span>
@@ -582,7 +584,8 @@
                   </tbody>
                 </table>
               </div>
-              <p id="otaFootnote" class="footnote">Ambang tertahan: lebih dari 15 menit pada keadaan non-terminal.</p>
+              <a id="btnUnduhRegistriOtaCsv" class="btn-soft-full" href="/api/ota/registri.csv" download="registri_firmware.csv" style="display:block;text-align:center;text-decoration:none;margin-top:10px">Unduh Registri Firmware &amp; Kampanye OTA (CSV)</a>
+              <p id="otaFootnote" class="footnote">Ambang tertahan: lebih dari 60 detik pada keadaan non-terminal.</p>
             </section>
           </div>
 
@@ -640,6 +643,16 @@
                   <label class="field">
                     <span>Potongan (B)</span>
                     <input type="number" id="inpOtaChunkSize" value="1024" min="128" max="4096">
+                  </label>
+                </div>
+                <div class="form-row-2">
+                  <label class="field">
+                    <span>Timeout Unduh (dtk)</span>
+                    <input type="number" id="inpOtaTimeoutUnduh" value="1500" min="60" max="3600">
+                  </label>
+                  <label class="field">
+                    <span>Jendela ACK</span>
+                    <input type="number" id="inpOtaWindow" value="4" min="0" max="16">
                   </label>
                 </div>
                 <label class="chk-box-row">

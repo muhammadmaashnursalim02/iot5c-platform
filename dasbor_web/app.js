@@ -294,7 +294,7 @@ function renderOtaTable(otaList) {
     }).join("")
     : `<tr><td colspan="8">Belum ada kampanye OTA yang sesuai filter.</td></tr>`;
 
-  $("otaFootnote").textContent = `Menampilkan ${filtered.length} dari ${otaList.length} kampanye · Ambang tertahan: lebih dari 15 menit pada keadaan non-terminal`;
+  $("otaFootnote").textContent = `Menampilkan ${filtered.length} dari ${otaList.length} kampanye · Ambang tertahan: lebih dari 60 detik pada keadaan non-terminal`;
 }
 
 function renderSuratMatiTable(smList) {
@@ -609,7 +609,7 @@ async function muatRingkasan() {
     : "Tidak ada kampanye tertahan";
   $("kpiOtaMandekSub2").textContent = mandekList[1]
     ? `${fmtCampaignId(mandekList[1].campaign_id)} : ${fmtOtaState(mandekList[1].keadaan).label} (${fmtDurasi(mandekList[1].lama_keadaan_detik)})`
-    : "Ambang tertahan > 15 menit";
+    : "Ambang tertahan > 60 detik";
 
   $("btnOtaAll").textContent = `Semua (${totOta})`;
   $("btnOtaTertahan").textContent = `Tertahan (${mandekN})`;
@@ -637,6 +637,19 @@ function renderInferensiTable(rows) {
         scorePct = Math.min(100, Math.max(0, top * 100));
         scoreText = `${scorePct.toFixed(1)}%`;
         rawTip = JSON.stringify(x.skor);
+      } else if (x.nilai_detail && typeof x.nilai_detail === "object") {
+        const entries = Object.entries(x.nilai_detail).filter(([, v]) => typeof v === "number" && Number.isFinite(v));
+        if (entries.length) {
+          const fmtKey = (k) => (k.toLowerCase() === "co" ? "CO" : k.charAt(0).toUpperCase() + k.slice(1));
+          const unit = x.nilai_satuan ? ` ${x.nilai_satuan}` : "";
+          scoreText = `${entries.map(([k, v]) => `${fmtKey(k)} ${v.toFixed(1)}`).join(" · ")}${unit}`;
+          const baseVal = typeof x.nilai === "number" && Number.isFinite(x.nilai) ? x.nilai : entries[0][1];
+          scorePct = Math.min(100, Math.max(10, baseVal));
+          rawTip = JSON.stringify(x.nilai_detail);
+        } else if (typeof x.nilai === "number" && Number.isFinite(x.nilai)) {
+          scoreText = `${x.nilai}${x.nilai_satuan ? " " + x.nilai_satuan : ""}`;
+          scorePct = Math.min(100, Math.max(10, x.nilai));
+        }
       } else if (typeof x.nilai === "number" && Number.isFinite(x.nilai)) {
         scoreText = `${x.nilai}${x.nilai_satuan ? " " + x.nilai_satuan : ""}`;
         scorePct = Math.min(100, Math.max(10, x.nilai));
@@ -879,12 +892,15 @@ function setupForms() {
     const versi = $("selOtaVersi").value;
     const device_ids = $("inpOtaDevices").value.split(",").map((s) => s.trim()).filter(Boolean);
     const ukuran_potongan = Number($("inpOtaChunkSize").value || 1024);
+    const timeout_unduh_s = Number($("inpOtaTimeoutUnduh")?.value || 1500);
+    const rawWindow = $("inpOtaWindow")?.value;
+    const jendela_ack = rawWindow === "" || rawWindow === undefined ? 4 : Number(rawWindow);
     const allow_downgrade = $("chkAllowDowngrade").checked;
     $("msgKampanyeOta").textContent = "Menerbitkan manifes & potongan via MQTT...";
     const r = await fetch("/api/ota/kampanye", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ versi, device_ids, ukuran_potongan, allow_downgrade }),
+      body: JSON.stringify({ versi, device_ids, ukuran_potongan, timeout_unduh_s, jendela_ack, allow_downgrade }),
     });
     const j = await r.json();
     $("msgKampanyeOta").textContent = r.ok
@@ -935,6 +951,34 @@ function setupControls() {
     a.download = "riwayat_kejadian_iot5c.csv";
     a.click();
     URL.revokeObjectURL(a.href);
+  });
+
+  const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const unduhCsv = (filename, lines) => {
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  $("btnEksporPenghitungCsv")?.addEventListener("click", () => {
+    const rows = lastRingkasan?.penghitung?.per_perangkat || [];
+    const lines = ["device_id,diterima,ditolak,duplikat,jam_terakhir"];
+    for (const r of rows) {
+      lines.push([r.device_id, r.diterima, r.ditolak, r.duplikat, r.jam_terakhir].map(csvCell).join(","));
+    }
+    unduhCsv("penghitung_penerimaan.csv", lines);
+  });
+
+  $("btnEksporSuratMatiCsv")?.addEventListener("click", () => {
+    const rows = lastRingkasan?.surat_mati || [];
+    const lines = ["id,waktu_terima,topik,alasan,versi_skema,cuplikan"];
+    for (const s of rows) {
+      lines.push([s.id, s.waktu_terima, s.topik, s.alasan, s.versi_skema, s.cuplikan].map(csvCell).join(","));
+    }
+    unduhCsv("surat_mati_contoh.csv", lines);
   });
 }
 
